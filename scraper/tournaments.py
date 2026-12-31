@@ -9,12 +9,13 @@ fetch_* 包裝才實際打 API。
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import requests
 
+from project_config import DATA_DIR, TOURNAMENTS_DIR
 from project_config import TOURNAMENT_DATASET_JSON as DATASET_JSON
-from project_config import TOURNAMENTS_DIR
 
 from .fetch import fetch_json
 
@@ -126,10 +127,15 @@ def build_matches(
 
 # --- fetch 包裝（實際打 API）--------------------------------------------------
 
-def fetch_tournaments(limit: int = 100, session=None) -> list[dict[str, Any]]:
-    """抓取 POCKET 賽事清單。"""
-    return fetch_json(f"{API_BASE}/tournaments",
-                      params={"game": GAME, "limit": limit}, session=session)
+def fetch_tournaments(
+    limit: int = 100, page: int = 1, session=None
+) -> list[dict[str, Any]]:
+    """抓取 POCKET 賽事清單（支援 1-indexed 分頁）。"""
+    return fetch_json(
+        f"{API_BASE}/tournaments",
+        params={"game": GAME, "limit": limit, "page": page},
+        session=session,
+    )
 
 
 def fetch_standings(tournament_id: str, session=None) -> list[dict[str, Any]]:
@@ -145,26 +151,75 @@ def fetch_pairings(tournament_id: str, session=None) -> list[dict[str, Any]]:
 
 
 def main() -> None:
-    """CLI:python -m scraper.tournaments — 抓取近期大型賽事對戰資料。"""
+    """CLI:python -m scraper.tournaments — 抓取賽事資料（支援 Bronze 分區 Parquet 與舊版 JSON）。"""
     import argparse
 
-    parser = argparse.ArgumentParser(
-        description="抓取近期 POCKET 大型賽事的名次與對戰,整合成 dataset.json。")
-    parser.add_argument("--min-players", type=int, default=50)
-    parser.add_argument("--after", default=None,
-                        help="只納入此日期(YYYY-MM-DD)之後的賽事")
-    parser.add_argument("--max", type=int, default=40, dest="max_tournaments")
-    args = parser.parse_args()
     from .tournament_dataset import (
+        DEFAULT_BACKFILL_DAYS,
+        DEFAULT_PAGE_SIZE,
         HttpTournamentSource,
         TournamentCollectionOptions,
         collect_tournament_dataset,
     )
 
+    parser = argparse.ArgumentParser(
+        description="抓取 POCKET 賽事的名次、完整牌表與對戰（支援 --bronze 增量寫入分區 Parquet）。"
+    )
+    parser.add_argument(
+        "--bronze",
+        action="store_true",
+        help="以分區 Bronze Parquet 增量擷取（預設保留全部賽制與小規模賽事，並回補近 90 天）",
+    )
+    parser.add_argument("--min-players", type=int, default=None)
+    parser.add_argument(
+        "--after",
+        default=None,
+        help="只納入此日期(YYYY-MM-DD)之後（含）的賽事",
+    )
+    parser.add_argument(
+        "--before",
+        default=None,
+        help="只納入此日期(YYYY-MM-DD)之前（含）的賽事（僅 --bronze）",
+    )
+    parser.add_argument(
+        "--lookback-days",
+        type=int,
+        default=DEFAULT_BACKFILL_DAYS,
+        help=f"未指定 --after 時往前回補的天數（預設 {DEFAULT_BACKFILL_DAYS} 天，僅 --bronze）",
+    )
+    parser.add_argument("--max", type=int, default=None, dest="max_tournaments")
+    parser.add_argument(
+        "--page-size",
+        type=int,
+        default=DEFAULT_PAGE_SIZE,
+        help=f"Limitless API 每頁筆數（預設 {DEFAULT_PAGE_SIZE}，僅 --bronze）",
+    )
+    parser.add_argument(
+        "--output",
+        default=None,
+        help="Bronze Parquet 輸出根目錄（預設 data/bronze，僅 --bronze）",
+    )
+    args = parser.parse_args()
+
+    if args.bronze:
+        from .bronze_tournaments import TournamentBronzeOptions, run_bronze_cli
+
+        bronze_options = TournamentBronzeOptions(
+            after=args.after,
+            before=args.before,
+            lookback_days=None if args.after is not None else args.lookback_days,
+            min_players=0 if args.min_players is None else args.min_players,
+            max_tournaments=args.max_tournaments,
+            page_size=args.page_size,
+        )
+        output_dir = Path(args.output) if args.output else DATA_DIR / "bronze"
+        run_bronze_cli(bronze_options, output_dir)
+        return
+
     options = TournamentCollectionOptions(
-        min_players=args.min_players,
+        min_players=50 if args.min_players is None else args.min_players,
         after=args.after,
-        max_tournaments=args.max_tournaments,
+        max_tournaments=40 if args.max_tournaments is None else args.max_tournaments,
     )
     with HttpTournamentSource() as source:
         collect_tournament_dataset(options, source, TOURNAMENTS_DIR)

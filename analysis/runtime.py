@@ -22,6 +22,11 @@ from .card_catalog import (
 )
 from .classify import classify_deck
 from .features import deck_card_identity
+from .matchup_matrix import (
+    MatchupMatrix,
+    MatchupMatrixQuery,
+    matchup_matrix_duckdb,
+)
 from .meta_overview import (
     MetaFilterOptions,
     MetaOverview,
@@ -335,6 +340,16 @@ class AnalysisEngine:
             lambda db_path: meta_trends_duckdb(
                 db_path, effective, archetype_ids=archetype_ids
             ),
+        )
+
+    def matchup_matrix(
+        self,
+        query: MatchupMatrixQuery | None = None,
+    ) -> MatchupMatrix:
+        effective = query or MatchupMatrixQuery()
+        return self._run_duckdb_query(
+            "matchup matrix",
+            lambda db_path: matchup_matrix_duckdb(db_path, effective),
         )
 
     def predict(self, deck: dict[str, Any] | list[dict[str, Any]]) -> Prediction:

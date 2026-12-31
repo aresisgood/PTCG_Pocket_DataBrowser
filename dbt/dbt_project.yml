@@ -11,6 +11,9 @@ clean-targets:
   - "target"
   - "dbt_packages"
 
+vars:
+  matchup_prior_strength: 6.0
+
 models:
   ptcg_pocket:
     staging:

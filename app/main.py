@@ -19,6 +19,11 @@ def main() -> None:
                 default=True,
             ),
             st.Page(
+                "pages/matchup_matrix.py",
+                title="對戰矩陣",
+                url_path="matchups",
+            ),
+            st.Page(
                 "pages/card_browser.py",
                 title="卡牌檢索",
                 url_path="cards",

@@ -18,6 +18,15 @@ from .card_catalog import (
     CardSearchQuery,
     SetOption,
 )
+from .matchup_matrix import (
+    DEFAULT_MATCHUP_PRIOR_STRENGTH,
+    MatchupMatrix,
+    MatchupMatrixArchetype,
+    MatchupMatrixCell,
+    MatchupMatrixQuery,
+    empirical_bayes_win_rate,
+    wilson_ci_95,
+)
 from .meta_overview import (
     FormatEraOption,
     MatchPhaseFilter,
@@ -57,8 +66,13 @@ __all__ = [
     "CardRecord",
     "CardSearchPage",
     "CardSearchQuery",
+    "DEFAULT_MATCHUP_PRIOR_STRENGTH",
     "FormatEraOption",
     "MatchPhaseFilter",
+    "MatchupMatrix",
+    "MatchupMatrixArchetype",
+    "MatchupMatrixCell",
+    "MatchupMatrixQuery",
     "MatchupSummary",
     "MetaArchetype",
     "MetaArchetypeStats",
@@ -74,7 +88,9 @@ __all__ = [
     "SetOption",
     "TournamentTierFilter",
     "build_analysis",
+    "empirical_bayes_win_rate",
     "train_model",
+    "wilson_ci_95",
 ]
 
 

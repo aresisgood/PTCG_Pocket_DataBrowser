@@ -4,6 +4,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
+BRONZE_DIR = DATA_DIR / "bronze"
+BRONZE_CARDS_PARQUET = BRONZE_DIR / "cards.parquet"
 CARDS_JSON = DATA_DIR / "cards.json"
 CARD_CHECKPOINT_JSON = DATA_DIR / "cards.checkpoint.json"
 FAILED_CARD_URLS_JSON = DATA_DIR / "failed_urls.json"

@@ -15,6 +15,7 @@ from .card_catalog import (
     HttpCardSource,
     collect_card_catalog,
 )
+from .config import DEFAULT_CONCURRENCY
 
 
 def _report_interrupt(interrupt: CollectionInterrupted) -> None:
@@ -40,13 +41,21 @@ def main() -> None:
                         help="只爬單一卡包,例如 A1")
     parser.add_argument("--no-resume", dest="resume", action="store_false",
                         help="忽略既有 checkpoint")
+    parser.add_argument("--incremental", action="store_true",
+                        help="增量模式：以既有卡池為基底，只補抓新系列或缺失卡號")
+    parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY,
+                        help=f"禮貌低並發抓取執行緒數（預設 {DEFAULT_CONCURRENCY}）")
     parser.add_argument("--allow-shrink", action="store_true",
                         help="允許發布比既有 data/cards.json 更少的卡片")
     args = parser.parse_args()
+    if args.concurrency < 1:
+        parser.error("--concurrency 必須大於或等於 1")
     options = CardCollectionOptions(
         test_mode=args.test,
         only_set=args.only_set,
         resume=args.resume,
+        incremental=args.incremental,
+        concurrency=args.concurrency,
         allow_shrink=args.allow_shrink,
     )
     try:

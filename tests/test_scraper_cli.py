@@ -168,3 +168,30 @@ def test_card_cli_tells_a_resumable_interrupt_apart(monkeypatch, capsys):
     assert excinfo.value.code == 130
     assert "重新執行即可續爬" in output
     assert "不會自動續用" not in output
+
+
+def test_card_cli_passes_incremental_and_concurrency_options(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(
+        sys, "argv", ["scraper", "--incremental", "--concurrency", "4"]
+    )
+    monkeypatch.setattr(card_cli, "HttpCardSource", ContextSource)
+    monkeypatch.setattr(
+        card_cli,
+        "collect_card_catalog",
+        lambda options, source, output: captured.update(options=options),
+    )
+
+    card_cli.main()
+
+    assert captured["options"].incremental is True
+    assert captured["options"].concurrency == 4
+
+
+def test_card_cli_rejects_non_positive_concurrency(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["scraper", "--concurrency", "0"])
+
+    with pytest.raises(SystemExit) as excinfo:
+        card_cli.main()
+
+    assert excinfo.value.code == 2

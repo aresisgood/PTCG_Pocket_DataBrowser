@@ -23,6 +23,7 @@ __all__ = [
     "CARDS_INDEX_URL",
     "CHECKPOINT_JSON",
     "DATA_DIR",
+    "DEFAULT_CONCURRENCY",
     "FAILED_URLS_JSON",
     "HEADERS",
     "MAX_RETRIES",
@@ -46,6 +47,7 @@ HEADERS = {
 }
 
 # 禮貌性設定:每次請求之間的延遲與重試策略。
+DEFAULT_CONCURRENCY = 4  # 禮貌低並發抓取執行緒上限
 REQUEST_DELAY = 0.5      # 每張卡請求之間的秒數
 REQUEST_TIMEOUT = 20     # 每次請求逾時秒數
 MAX_RETRIES = 4

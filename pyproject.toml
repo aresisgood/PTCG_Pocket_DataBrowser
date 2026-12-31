@@ -18,6 +18,9 @@ dependencies = [
     "scikit-learn>=1.4",
     "numpy>=1.26",
     "joblib>=1.3",
+    "pandas>=2.2,<3",
+    "pyarrow>=17",
+    "pandera>=0.22,<1",
 ]
 
 [dependency-groups]
@@ -58,5 +61,5 @@ warn_redundant_casts = true
 check_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["sklearn.*", "joblib.*"]
+module = ["sklearn.*", "joblib.*", "pandas.*", "pyarrow.*", "pandera.*"]
 ignore_missing_imports = true

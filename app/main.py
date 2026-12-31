@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import streamlit as st
 
+from app.runtime import render_release_status_sidebar
+
 
 def main() -> None:
     st.set_page_config(
@@ -40,6 +42,7 @@ def main() -> None:
             ),
         ]
     )
+    render_release_status_sidebar()
     navigation.run()
 
 

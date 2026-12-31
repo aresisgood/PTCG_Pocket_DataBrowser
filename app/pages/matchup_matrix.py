@@ -12,6 +12,7 @@ from analysis import (
     MatchupMatrix,
     MatchupMatrixCell,
     MatchupMatrixQuery,
+    ReleaseArtifactError,
     TournamentTierFilter,
 )
 from app.runtime import load_engine
@@ -242,7 +243,7 @@ def matchup_matrix_page() -> None:
     try:
         engine = load_engine()
         render_matchup_matrix(engine)
-    except AnalysisArtifactError as exc:
+    except (AnalysisArtifactError, ReleaseArtifactError) as exc:
         st.error(f"無法載入 Gold DuckDB 對戰矩陣資料：{exc}")
 
 

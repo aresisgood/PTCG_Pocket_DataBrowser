@@ -13,6 +13,7 @@ from analysis import (
     CardPrintRecord,
     CardRecord,
     CardSearchQuery,
+    ReleaseArtifactError,
 )
 from app.runtime import load_engine
 
@@ -276,7 +277,7 @@ def card_browser_page() -> None:
     """Page entrypoint for Streamlit navigation."""
     try:
         engine = load_engine()
-    except AnalysisArtifactError as exc:
+    except (AnalysisArtifactError, ReleaseArtifactError) as exc:
         st.error(f"無法載入 Gold DuckDB 卡牌資料：{exc}")
         return
     render_card_browser(engine)

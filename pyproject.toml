@@ -27,6 +27,8 @@ dependencies = [
     "plotly>=5.24,<7",
     "lightgbm>=4.5,<5",
     "shap>=0.46,<1",
+    "dagster>=1.9,<2",
+    "dagster-dbt>=0.25,<1",
 ]
 
 [dependency-groups]
@@ -44,7 +46,10 @@ dev = [
 py-modules = ["project_config"]
 
 [tool.setuptools.packages.find]
-include = ["scraper*", "analysis*", "api*", "app*"]
+include = ["scraper*", "analysis*", "api*", "app*", "orchestration*"]
+
+[tool.dagster]
+module_name = "orchestration.definitions"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -61,7 +66,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 extend-immutable-calls = ["fastapi.Depends"]
 
 [tool.mypy]
-files = ["project_config.py", "scraper", "analysis", "api", "app"]
+files = ["project_config.py", "scraper", "analysis", "api", "app", "orchestration"]
 warn_unused_ignores = true
 warn_redundant_casts = true
 check_untyped_defs = true

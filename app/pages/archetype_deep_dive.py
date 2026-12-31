@@ -17,6 +17,7 @@ from analysis import (
     CardLiftRecord,
     CardRole,
     ConsensusCard,
+    ReleaseArtifactError,
 )
 from app.runtime import load_engine
 
@@ -540,7 +541,7 @@ def archetype_deep_dive_page() -> None:
     try:
         engine = load_engine()
         render_archetype_deep_dive(engine)
-    except AnalysisArtifactError as exc:
+    except (AnalysisArtifactError, ReleaseArtifactError) as exc:
         st.error(f"無法載入 Gold DuckDB 原型深潛資料：{exc}")
 
 

@@ -26,6 +26,9 @@ data/collect.log
 data/tournaments/
 data/bronze/
 data/gold/
+data/release/
+data/release_cache/
+data/staging/
 
 # dbt build artifacts
 dbt/target/

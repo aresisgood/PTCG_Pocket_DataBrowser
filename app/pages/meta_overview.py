@@ -17,6 +17,7 @@ from analysis import (
     MetaOverview,
     MetaQuery,
     MetaTrends,
+    ReleaseArtifactError,
     TournamentTierFilter,
 )
 from app.runtime import load_engine
@@ -347,7 +348,7 @@ def meta_overview_page() -> None:
     try:
         engine = load_engine()
         render_meta_overview(engine)
-    except AnalysisArtifactError as exc:
+    except (AnalysisArtifactError, ReleaseArtifactError) as exc:
         st.error(f"無法載入 Gold DuckDB 環境資料：{exc}")
 
 

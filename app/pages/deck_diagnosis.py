@@ -21,6 +21,7 @@ from analysis import (
     DeckDiagnosisQuery,
     DeckDiagnosisResult,
     ModelArtifactError,
+    ReleaseArtifactError,
     ShapAttribution,
     TimeSplitBenchmarkReport,
     TournamentTierFilter,
@@ -656,7 +657,7 @@ def deck_diagnosis_page() -> None:
         render_deck_diagnosis(engine)
     except ModelArtifactError as exc:
         st.error(f"非線性 ML 模型產物損毀或版本／特徵不相容：{exc}")
-    except AnalysisArtifactError as exc:
+    except (AnalysisArtifactError, ReleaseArtifactError) as exc:
         st.error(f"無法載入 Gold DuckDB 牌組診斷資料：{exc}")
 
 

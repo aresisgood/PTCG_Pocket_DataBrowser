@@ -29,6 +29,11 @@ def main() -> None:
                 url_path="archetype",
             ),
             st.Page(
+                "pages/deck_diagnosis.py",
+                title="牌組診斷室",
+                url_path="diagnosis",
+            ),
+            st.Page(
                 "pages/card_browser.py",
                 title="卡牌檢索",
                 url_path="cards",

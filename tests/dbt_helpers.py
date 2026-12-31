@@ -912,3 +912,417 @@ def build_synthetic_deep_dive_gold_duckdb(work_dir: Path) -> Path:
         work_dir,
         bronze_tournaments_dir=bronze_dir,
     )
+
+
+def build_synthetic_diagnosis_gold_duckdb(work_dir: Path) -> Path:
+    """Build a multi-era Gold DuckDB fixture for stateless deck diagnosis seam tests.
+
+    Covers:
+    - Alt-art Card Print pair (A1-96 & A1-259 -> same functional Card: Pikachu ex)
+    - Same Card Name across distinct functional Cards (A1-94 & A2-50 -> both named Pikachu)
+    - Non-Basic Stage 1 Pokemon (A1-95 Raichu) and 11 Trainer cards for full 20-card decks
+    - Multiple Archetypes with core vs flex/tech adoption rates & calibrated matchups
+    - A zero-matchup Archetype ('snorlax-stall') to exercise low/unknown sample reporting
+    """
+    trainers = [
+        ("A1", "225", "Sabrina", "Supporter"),
+        ("A1", "216", "Red Card", "Item"),
+        ("P-A", "7", "Professor's Research", "Supporter"),
+        ("P-A", "5", "Poke Ball", "Item"),
+        ("A1", "223", "Giovanni", "Supporter"),
+        ("P-A", "1", "Potion", "Item"),
+        ("P-A", "2", "X Speed", "Item"),
+        ("A2", "150", "Cyrus", "Supporter"),
+        ("A1a", "68", "Leaf", "Supporter"),
+        ("A2", "147", "Giant Cape", "Pokemon Tool"),
+        ("A2", "148", "Rocky Helmet", "Pokemon Tool"),
+    ]
+    cards: list[CardSchema] = [
+        # Alt-art pair -> same Card (Pikachu ex)
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/A1/96",
+            set_id="A1",
+            number="96",
+            name="Pikachu ex",
+            element="Lightning",
+            stage="Basic",
+            hp=120,
+            rarity="Four Diamond",
+            set_name="Genetic Apex",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/A1/259",
+            set_id="A1",
+            number="259",
+            name="Pikachu ex",
+            element="Lightning",
+            stage="Basic",
+            hp=120,
+            rarity="Two Star",
+            set_name="Genetic Apex",
+        ),
+        # Cross-set reprint -> same functional Card (Pikachu ex in A2)
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/A2/96",
+            set_id="A2",
+            number="96",
+            name="Pikachu ex",
+            element="Lightning",
+            stage="Basic",
+            hp=120,
+            rarity="Four Diamond",
+            set_name="Space-Time Smackdown",
+        ),
+        # Same Card Name ("Pikachu") across TWO distinct functional Cards (60 HP vs 70 HP)
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/A1/94",
+            set_id="A1",
+            number="94",
+            name="Pikachu",
+            element="Lightning",
+            stage="Basic",
+            hp=60,
+            rarity="One Diamond",
+            set_name="Genetic Apex",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/A2/50",
+            set_id="A2",
+            number="50",
+            name="Pikachu",
+            element="Lightning",
+            stage="Basic",
+            hp=70,
+            rarity="One Diamond",
+            set_name="Space-Time Smackdown",
+        ),
+        # Stage 1 non-Basic Pokemon
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/A1/95",
+            set_id="A1",
+            number="95",
+            name="Raichu",
+            element="Lightning",
+            stage="Stage 1",
+            evolves_from="Pikachu",
+            hp=100,
+            rarity="Three Diamond",
+            set_name="Genetic Apex",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/A1/104",
+            set_id="A1",
+            number="104",
+            name="Zapdos ex",
+            element="Lightning",
+            stage="Basic",
+            hp=130,
+            set_name="Genetic Apex",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/B1/10",
+            set_id="B1",
+            number="10",
+            name="Darkrai ex",
+            element="Darkness",
+            stage="Basic",
+            hp=140,
+            set_name="Shining Horizon",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/B1/11",
+            set_id="B1",
+            number="11",
+            name="Weavile ex",
+            element="Darkness",
+            stage="Stage 1",
+            evolves_from="Sneasel",
+            hp=140,
+            set_name="Shining Horizon",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/B1/20",
+            set_id="B1",
+            number="20",
+            name="Charizard ex",
+            element="Fire",
+            stage="Stage 2",
+            evolves_from="Charmeleon",
+            hp=180,
+            set_name="Shining Horizon",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/B1/21",
+            set_id="B1",
+            number="21",
+            name="Moltres ex",
+            element="Fire",
+            stage="Basic",
+            hp=140,
+            set_name="Shining Horizon",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/B1/30",
+            set_id="B1",
+            number="30",
+            name="Snorlax",
+            element="Colorless",
+            stage="Basic",
+            hp=150,
+            set_name="Shining Horizon",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/C1/1",
+            set_id="C1",
+            number="1",
+            name="Future Mon",
+            element="Grass",
+            stage="Basic",
+            hp=100,
+            set_name="Future Horizon",
+        ),
+    ]
+    set_name_map = {
+        "A1": "Genetic Apex",
+        "A1a": "Mythical Island",
+        "A2": "Space-Time Smackdown",
+        "P-A": "Promo-A",
+    }
+    for set_id, number, name, trainer_type in trainers:
+        cards.append(
+            make_test_card(
+                url=f"https://pocket.limitlesstcg.com/cards/{set_id}/{number}",
+                set_id=set_id,
+                number=number,
+                name=name,
+                card_type="trainer",
+                trainer_type=trainer_type,
+                element="",
+                stage="",
+                hp=None,
+                weakness="",
+                retreat_cost=0,
+                attacks=[],
+                effect=f"Effect of {name}.",
+                rarity="Two Diamond",
+                set_name=set_name_map[set_id],
+            )
+        )
+
+    sets = [
+        {"set_id": "A1", "name": "Genetic Apex", "release_date": "2026-09-01", "card_count": 286},
+        {"set_id": "P-A", "name": "Promo-A", "release_date": "", "card_count": 50},
+        {
+            "set_id": "A1a",
+            "name": "Mythical Island",
+            "release_date": "2026-09-15",
+            "card_count": 86,
+        },
+        {
+            "set_id": "A2",
+            "name": "Space-Time Smackdown",
+            "release_date": "2026-09-20",
+            "card_count": 207,
+        },
+        {
+            "set_id": "B1",
+            "name": "Shining Horizon",
+            "release_date": "2026-10-01",
+            "card_count": 150,
+        },
+        {
+            "set_id": "C1",
+            "name": "Future Horizon",
+            "release_date": "2026-12-01",
+            "card_count": 120,
+        },
+    ]
+    cards_parquet = write_bronze_cards_parquet(
+        build_bronze_cards_frame(cards, sets=sets),
+        work_dir / "bronze" / "cards.parquet",
+    )
+
+    def _c(set_id: str, number: str, name: str, count: int) -> dict[str, Any]:
+        return {"set": set_id, "number": number, "name": name, "count": count}
+
+    shared_trainers = [
+        _c("P-A", "7", "Professor's Research", 2),
+        _c("P-A", "5", "Poke Ball", 2),
+        _c("A1", "225", "Sabrina", 2),
+        _c("P-A", "2", "X Speed", 2),
+        _c("A2", "150", "Cyrus", 2),
+        _c("A1", "223", "Giovanni", 2),
+    ]
+    pika_core_pokemon = [
+        _c("A1", "96", "Pikachu ex", 2),
+        _c("A1", "104", "Zapdos ex", 2),
+        _c("A1", "94", "Pikachu", 2),
+        _c("A1", "95", "Raichu", 2),
+    ]
+    # 5 major + 1 std = 6 pikachu-ex entries; only 1/6 runs Red Card (16.7% tech)
+    pika_entries = [
+        _deck_entry(
+            f"p{i}",
+            "pikachu-ex",
+            "Pikachu ex",
+            placing=i,
+            pokemon=(
+                [_c("A1", "259", "Pikachu ex", 2), *pika_core_pokemon[1:]]
+                if i == 1
+                else pika_core_pokemon
+            ),
+            trainer=(
+                [*shared_trainers[:-1], _c("A1", "216", "Red Card", 2)]
+                if i == 5
+                else shared_trainers
+            ),
+        )
+        for i in range(1, 6)
+    ]
+
+    darkrai_pokemon = [
+        _c("B1", "10", "Darkrai ex", 2),
+        _c("B1", "11", "Weavile ex", 2),
+    ]
+    darkrai_trainers = [
+        *shared_trainers,
+        _c("A2", "147", "Giant Cape", 2),
+        _c("A2", "148", "Rocky Helmet", 2),
+    ]
+    darkrai_entries = [
+        _deck_entry(
+            f"d{i}",
+            "darkrai-ex",
+            "Darkrai ex",
+            placing=5 + i,
+            pokemon=darkrai_pokemon,
+            trainer=darkrai_trainers,
+        )
+        for i in range(1, 5)
+    ]
+
+    charizard_pokemon = [
+        _c("B1", "20", "Charizard ex", 2),
+        _c("B1", "21", "Moltres ex", 2),
+    ]
+    charizard_trainers = [
+        *shared_trainers,
+        _c("A1a", "68", "Leaf", 2),
+        _c("P-A", "1", "Potion", 2),
+    ]
+    charizard_entries = [
+        _deck_entry(
+            f"z{i}",
+            "charizard-ex",
+            "Charizard ex",
+            placing=9 + i,
+            pokemon=charizard_pokemon,
+            trainer=charizard_trainers,
+        )
+        for i in range(1, 4)
+    ]
+
+    # Archetype with Consensus Decklist (20 cards) but ZERO non-mirror matches
+    lonely_entry = _deck_entry(
+        "l1",
+        "snorlax-stall",
+        "Snorlax Stall",
+        placing=15,
+        pokemon=[_c("B1", "30", "Snorlax", 2)],
+        trainer=[
+            _c("P-A", "1", "Potion", 2),
+            _c("A1a", "68", "Leaf", 2),
+            _c("A2", "147", "Giant Cape", 2),
+            _c("A2", "148", "Rocky Helmet", 2),
+            _c("A1", "216", "Red Card", 2),
+            _c("P-A", "7", "Professor's Research", 2),
+            _c("P-A", "5", "Poke Ball", 2),
+            _c("A1", "225", "Sabrina", 2),
+            _c("P-A", "2", "X Speed", 2),
+        ],
+    )
+
+    tournaments: list[dict[str, Any]] = [
+        {
+            "id": "t_b1_major",
+            "game": "POCKET",
+            "name": "B1 Major Diagnosis Fixture",
+            "date": "2026-10-15T12:00:00.000Z",
+            "format": "STANDARD",
+            "players": 160,
+            "organizerId": 1,
+        },
+        {
+            "id": "t_b1_std",
+            "game": "POCKET",
+            "name": "B1 Standard Diagnosis Fixture",
+            "date": "2026-10-20T12:00:00.000Z",
+            "format": "STANDARD",
+            "players": 64,
+            "organizerId": 2,
+        },
+    ]
+
+    standings: dict[str, list[dict[str, Any]]] = {
+        "t_b1_major": [*pika_entries, *darkrai_entries, *charizard_entries, lonely_entry],
+        "t_b1_std": [
+            _deck_entry(
+                "sp1",
+                "pikachu-ex",
+                "Pikachu ex",
+                placing=1,
+                pokemon=pika_core_pokemon,
+                trainer=shared_trainers,
+            ),
+            _deck_entry(
+                "sd1",
+                "darkrai-ex",
+                "Darkrai ex",
+                placing=2,
+                pokemon=darkrai_pokemon,
+                trainer=darkrai_trainers,
+            ),
+        ],
+    }
+
+    major_matches: list[dict[str, Any]] = []
+    # pikachu-ex vs charizard-ex: 18W-2L (strongly favorable) + 1 draw
+    major_matches.extend(
+        _repeat_matches(start_round=1, player1="p1", player2="z1", p1_wins=18, p2_wins=2)
+    )
+    major_matches.append(
+        {"round": 25, "phase": 1, "table": 1, "player1": "p1", "player2": "z1", "winner": 0}
+    )
+    # pikachu-ex vs darkrai-ex: 3W-17L (strongly unfavorable)
+    major_matches.extend(
+        _repeat_matches(start_round=30, player1="p2", player2="d1", p1_wins=3, p2_wins=17)
+    )
+    # darkrai-ex vs charizard-ex: 10W-10L
+    major_matches.extend(
+        _repeat_matches(start_round=60, player1="d2", player2="z2", p1_wins=10, p2_wins=10)
+    )
+    # pikachu-ex mirror: 5 matches (excluded from Non-Mirror Win Rate & best/worst)
+    major_matches.extend(
+        _repeat_matches(start_round=90, player1="p1", player2="p2", p1_wins=3, p2_wins=2)
+    )
+
+    std_matches = _repeat_matches(start_round=1, player1="sp1", player2="sd1", p1_wins=6, p2_wins=4)
+
+    source = InMemoryTournamentSource(
+        tournaments=tournaments,
+        standings=standings,
+        pairings={"t_b1_major": major_matches, "t_b1_std": std_matches},
+    )
+    bronze_dir = work_dir / "bronze"
+    collect_tournament_bronze(
+        TournamentBronzeOptions(after="2026-09-01", before="2026-12-31"),
+        source,
+        bronze_dir,
+        log=lambda _msg: None,
+    )
+    return run_dbt_build(
+        cards_parquet,
+        work_dir / "gold" / "analytics.duckdb",
+        work_dir,
+        bronze_tournaments_dir=bronze_dir,
+    )

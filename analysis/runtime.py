@@ -28,6 +28,14 @@ from .card_catalog import (
     validate_gold_card_tables,
 )
 from .classify import classify_deck
+from .deck_diagnosis import (
+    DeckDiagnosisOptions,
+    DeckDiagnosisQuery,
+    DeckDiagnosisResult,
+    DeckDiagnosisThresholds,
+    deck_diagnosis_options_duckdb,
+    diagnose_deck_duckdb,
+)
 from .features import deck_card_identity
 from .matchup_matrix import (
     MatchupMatrix,
@@ -378,6 +386,34 @@ class AnalysisEngine:
         return self._run_duckdb_query(
             "matchup matrix",
             lambda db_path: matchup_matrix_duckdb(db_path, effective),
+        )
+
+    def deck_diagnosis_options(self) -> DeckDiagnosisOptions:
+        return self._run_duckdb_query(
+            "deck diagnosis options",
+            deck_diagnosis_options_duckdb,
+        )
+
+    def diagnose_deck(
+        self,
+        query: DeckDiagnosisQuery,
+    ) -> DeckDiagnosisResult:
+        policy = self._policy
+        thresholds = DeckDiagnosisThresholds(
+            similarity_threshold=policy.similarity_threshold,
+            high_confidence_matches=policy.high_confidence_games,
+            high_confidence_coverage=policy.high_confidence_coverage,
+            medium_confidence_matches=policy.medium_confidence_games,
+            medium_confidence_coverage=policy.medium_confidence_coverage,
+            matchup_result_limit=policy.matchup_result_limit,
+        )
+        return self._run_duckdb_query(
+            "deck diagnosis",
+            lambda db_path: diagnose_deck_duckdb(
+                db_path,
+                query,
+                thresholds=thresholds,
+            ),
         )
 
     def predict(self, deck: dict[str, Any] | list[dict[str, Any]]) -> Prediction:

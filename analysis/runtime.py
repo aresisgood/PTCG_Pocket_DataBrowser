@@ -10,6 +10,13 @@ from typing import Any, Literal, TypeVar
 
 import duckdb
 
+from .archetype_deep_dive import (
+    ArchetypeDeepDiveOptions,
+    ArchetypeDetail,
+    ArchetypeDetailQuery,
+    archetype_deep_dive_options_duckdb,
+    archetype_detail_duckdb,
+)
 from .card_catalog import (
     CardDetail,
     CardFilterOptions,
@@ -340,6 +347,27 @@ class AnalysisEngine:
             lambda db_path: meta_trends_duckdb(
                 db_path, effective, archetype_ids=archetype_ids
             ),
+        )
+
+    def archetype_deep_dive_options(
+        self,
+        *,
+        format_era_id: str | None = None,
+    ) -> ArchetypeDeepDiveOptions:
+        return self._run_duckdb_query(
+            "archetype deep dive options",
+            lambda db_path: archetype_deep_dive_options_duckdb(
+                db_path, format_era_id=format_era_id
+            ),
+        )
+
+    def archetype_detail(
+        self,
+        query: ArchetypeDetailQuery,
+    ) -> ArchetypeDetail | None:
+        return self._run_duckdb_query(
+            "archetype detail",
+            lambda db_path: archetype_detail_duckdb(db_path, query),
         )
 
     def matchup_matrix(

@@ -436,3 +436,479 @@ def build_synthetic_meta_gold_duckdb(work_dir: Path) -> Path:
         work_dir,
         bronze_tournaments_dir=bronze_dir,
     )
+
+
+def _deck_entry(
+    player: str,
+    archetype_id: str | None,
+    archetype_name: str | None,
+    *,
+    placing: int,
+    pokemon: list[dict[str, Any]] | None = None,
+    trainer: list[dict[str, Any]] | None = None,
+    decklist_present: bool = True,
+    is_multi_deck: bool = False,
+) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "player": player,
+        "name": player,
+        "placing": placing,
+        "record": {"wins": 1, "losses": 0, "ties": 0},
+        "deck": (
+            {"id": archetype_id, "name": archetype_name}
+            if archetype_id is not None
+            else None
+        ),
+        "decklist": (
+            {"pokemon": pokemon or [], "trainer": trainer or []}
+            if decklist_present
+            else None
+        ),
+    }
+    if is_multi_deck:
+        row["decks"] = [{"id": archetype_id or "multi", "name": archetype_name or "Multi"}]
+    return row
+
+
+def _repeat_matches(
+    *,
+    start_round: int,
+    player1: str,
+    player2: str,
+    p1_wins: int,
+    p2_wins: int,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    round_num = start_round
+    for _ in range(p1_wins):
+        rows.append(
+            {
+                "round": round_num,
+                "phase": 1,
+                "table": 1,
+                "player1": player1,
+                "player2": player2,
+                "winner": player1,
+            }
+        )
+        round_num += 1
+    for _ in range(p2_wins):
+        rows.append(
+            {
+                "round": round_num,
+                "phase": 1,
+                "table": 1,
+                "player1": player1,
+                "player2": player2,
+                "winner": player2,
+            }
+        )
+        round_num += 1
+    return rows
+
+
+def build_synthetic_deep_dive_gold_duckdb(work_dir: Path) -> Path:
+    """Build a multi-era Gold DuckDB fixture for Consensus Decklist & Tech Card Lift tests."""
+    cards = [
+        # Alt-art pair for Pikachu ex (A1-96 and A1-259 -> same functional Card)
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/A1/96",
+            set_id="A1",
+            number="96",
+            name="Pikachu ex",
+            rarity="Four Diamond",
+            set_name="Genetic Apex",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/A1/259",
+            set_id="A1",
+            number="259",
+            name="Pikachu ex",
+            rarity="Two Star",
+            set_name="Genetic Apex",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/A1/104",
+            set_id="A1",
+            number="104",
+            name="Zapdos ex",
+            element="Lightning",
+            stage="Basic",
+            hp=130,
+            set_name="Genetic Apex",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/A1/225",
+            set_id="A1",
+            number="225",
+            name="Sabrina",
+            card_type="trainer",
+            trainer_type="Supporter",
+            element="",
+            stage="",
+            hp=None,
+            weakness="",
+            retreat_cost=0,
+            attacks=[],
+            effect="Switch out your opponent's Active Pokemon to the Bench.",
+            set_name="Genetic Apex",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/A1/216",
+            set_id="A1",
+            number="216",
+            name="Red Card",
+            card_type="trainer",
+            trainer_type="Item",
+            element="",
+            stage="",
+            hp=None,
+            weakness="",
+            retreat_cost=0,
+            attacks=[],
+            effect="Your opponent shuffles their hand into their deck and draws 3 cards.",
+            set_name="Genetic Apex",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/B1/10",
+            set_id="B1",
+            number="10",
+            name="Darkrai ex",
+            element="Darkness",
+            stage="Basic",
+            hp=140,
+            set_name="Shining Horizon",
+        ),
+        make_test_card(
+            url="https://pocket.limitlesstcg.com/cards/C1/1",
+            set_id="C1",
+            number="1",
+            name="Future Mon",
+            element="Grass",
+            stage="Basic",
+            hp=100,
+            set_name="Future Horizon",
+        ),
+    ]
+    sets = [
+        {"set_id": "A1", "name": "Genetic Apex", "release_date": "2026-09-01", "card_count": 286},
+        {
+            "set_id": "B1",
+            "name": "Shining Horizon",
+            "release_date": "2026-10-01",
+            "card_count": 150,
+        },
+        {
+            "set_id": "C1",
+            "name": "Future Horizon",
+            "release_date": "2026-12-01",
+            "card_count": 120,
+        },
+    ]
+    cards_parquet = write_bronze_cards_parquet(
+        build_bronze_cards_frame(cards, sets=sets),
+        work_dir / "bronze" / "cards.parquet",
+    )
+
+    pika_reg = {"set": "A1", "number": "96", "name": "Pikachu ex", "count": 2}
+    pika_reg_1 = {"set": "A1", "number": "96", "name": "Pikachu ex", "count": 1}
+    pika_alt_1 = {"set": "A1", "number": "259", "name": "Pikachu ex", "count": 1}
+    pika_alt_2 = {"set": "A1", "number": "259", "name": "Pikachu ex", "count": 2}
+    zapdos_2 = {"set": "A1", "number": "104", "name": "Zapdos ex", "count": 2}
+    darkrai_2 = {"set": "B1", "number": "10", "name": "Darkrai ex", "count": 2}
+    sabrina_1 = {"set": "A1", "number": "225", "name": "Sabrina", "count": 1}
+    sabrina_2 = {"set": "A1", "number": "225", "name": "Sabrina", "count": 2}
+    red_card_1 = {"set": "A1", "number": "216", "name": "Red Card", "count": 1}
+
+    tournaments: list[dict[str, Any]] = [
+        {
+            "id": "t_a1_std",
+            "game": "POCKET",
+            "name": "Era A1 Standard",
+            "date": "2026-09-10T12:00:00.000Z",
+            "format": "STANDARD",
+            "players": 64,
+            "organizerId": 1,
+        },
+        {
+            "id": "t_b1_major",
+            "game": "POCKET",
+            "name": "Era B1 Major",
+            "date": "2026-10-15T12:00:00.000Z",
+            "format": "STANDARD",
+            "players": 160,
+            "organizerId": 2,
+        },
+        {
+            "id": "t_b1_swiss",
+            "game": "POCKET",
+            "name": "Era B1 Swiss Only",
+            "date": "2026-10-20T12:00:00.000Z",
+            "format": None,
+            "players": 72,
+            "organizerId": 3,
+        },
+        {
+            "id": "t_b1_custom",
+            "game": "POCKET",
+            "name": "Era B1 Custom",
+            "date": "2026-10-16T12:00:00.000Z",
+            "format": "CUSTOM",
+            "players": 200,
+            "organizerId": 4,
+        },
+        {
+            "id": "t_b1_small",
+            "game": "POCKET",
+            "name": "Era B1 Small",
+            "date": "2026-10-16T12:00:00.000Z",
+            "format": None,
+            "players": 24,
+            "organizerId": 5,
+        },
+    ]
+
+    standings: dict[str, list[dict[str, Any]]] = {
+        "t_a1_std": [
+            _deck_entry(
+                "a1",
+                "pikachu-ex",
+                "Pikachu ex",
+                placing=1,
+                pokemon=[pika_reg],
+                trainer=[sabrina_2],
+            ),
+            _deck_entry("a2", "darkrai-ex", "Darkrai ex", placing=2, pokemon=[darkrai_2]),
+        ],
+        "t_b1_major": [
+            # 6 valid single-deck pikachu-ex entries
+            # p1: alt-art split (1+1=2), Zapdos, 2x Sabrina, 1x Red Card is NOT on p1 (on p4)
+            _deck_entry(
+                "p1",
+                "pikachu-ex",
+                "Pikachu ex",
+                placing=1,
+                pokemon=[pika_reg_1, pika_alt_1, zapdos_2],
+                trainer=[sabrina_2],
+            ),
+            _deck_entry(
+                "p2",
+                "pikachu-ex",
+                "Pikachu ex",
+                placing=2,
+                pokemon=[pika_alt_2, zapdos_2],
+                trainer=[sabrina_1],
+            ),
+            _deck_entry(
+                "p3",
+                "pikachu-ex",
+                "Pikachu ex",
+                placing=3,
+                pokemon=[pika_reg, zapdos_2],
+                trainer=[sabrina_1],
+            ),
+            _deck_entry(
+                "p4",
+                "pikachu-ex",
+                "Pikachu ex",
+                placing=5,
+                pokemon=[pika_reg],
+                trainer=[red_card_1],
+            ),
+            _deck_entry("p5", "pikachu-ex", "Pikachu ex", placing=6, pokemon=[pika_reg]),
+            _deck_entry(
+                "p6",
+                "pikachu-ex",
+                "Pikachu ex",
+                placing=7,
+                pokemon=[pika_reg],
+                trainer=[sabrina_1],
+            ),
+            # Excluded from Consensus/Lift: no decklist & multi-deck (>2 copies)
+            _deck_entry(
+                "p_nodl",
+                "pikachu-ex",
+                "Pikachu ex",
+                placing=8,
+                decklist_present=False,
+            ),
+            _deck_entry(
+                "p_multi",
+                "pikachu-ex",
+                "Pikachu ex",
+                placing=9,
+                pokemon=[{"set": "A1", "number": "96", "name": "Pikachu ex", "count": 4}],
+                trainer=[red_card_1],
+                is_multi_deck=True,
+            ),
+            # Opponents & second archetype (darkrai-ex)
+            _deck_entry(
+                "d1",
+                "darkrai-ex",
+                "Darkrai ex",
+                placing=4,
+                pokemon=[darkrai_2],
+                trainer=[sabrina_1],
+            ),
+            _deck_entry("d2", "darkrai-ex", "Darkrai ex", placing=10, pokemon=[darkrai_2]),
+            # Unclassified entry -> excluded from mart_archetype_consensus & mart_card_lift
+            _deck_entry("u1", None, None, placing=11, pokemon=[pika_reg]),
+        ],
+        "t_b1_swiss": [
+            _deck_entry(
+                "ds1",
+                "darkrai-ex",
+                "Darkrai ex",
+                placing=1,
+                pokemon=[darkrai_2],
+                trainer=[sabrina_1],
+            ),
+            _deck_entry("ds2", "darkrai-ex", "Darkrai ex", placing=2, pokemon=[darkrai_2]),
+            _deck_entry("ds_opp", None, None, placing=3, pokemon=[pika_reg]),
+        ],
+        "t_b1_custom": [
+            _deck_entry(
+                "c1",
+                "pikachu-ex",
+                "Pikachu ex",
+                placing=1,
+                pokemon=[pika_reg],
+                trainer=[red_card_1],
+            ),
+            _deck_entry("c2", "darkrai-ex", "Darkrai ex", placing=2, pokemon=[darkrai_2]),
+        ],
+        "t_b1_small": [
+            _deck_entry(
+                "s1",
+                "pikachu-ex",
+                "Pikachu ex",
+                placing=1,
+                pokemon=[pika_reg],
+                trainer=[red_card_1],
+            ),
+            _deck_entry("s2", "darkrai-ex", "Darkrai ex", placing=2, pokemon=[darkrai_2]),
+        ],
+    }
+
+    b1_major_matches: list[dict[str, Any]] = []
+    # p1: 7W-2L in Swiss vs d1 + 1W-0L in Top Cut vs d1 -> 8W-2L non-mirror (10 decisive)
+    b1_major_matches.extend(
+        _repeat_matches(start_round=1, player1="p1", player2="d1", p1_wins=7, p2_wins=2)
+    )
+    # p2: 7W-2L in Swiss vs d1 + 1W-0L in Top Cut vs d1 -> 8W-2L non-mirror (10 decisive)
+    b1_major_matches.extend(
+        _repeat_matches(start_round=10, player1="p2", player2="d1", p1_wins=7, p2_wins=2)
+    )
+    # p3: 7W-2L in Swiss vs d2 + 1W-0L in Top Cut vs d1 -> 8W-2L non-mirror (10 decisive)
+    b1_major_matches.extend(
+        _repeat_matches(start_round=20, player1="p3", player2="d2", p1_wins=7, p2_wins=2)
+    )
+    # p4 (Red Card tech, small sample): 2W-0L vs d2 -> 100% Non-Mirror Win Rate on n=2
+    b1_major_matches.extend(
+        _repeat_matches(start_round=30, player1="p4", player2="d2", p1_wins=2, p2_wins=0)
+    )
+    # p5: 3W-12L vs d2 -> 15 decisive
+    b1_major_matches.extend(
+        _repeat_matches(start_round=40, player1="p5", player2="d2", p1_wins=3, p2_wins=12)
+    )
+    # p6: 4W-11L vs d2 -> 15 decisive
+    b1_major_matches.extend(
+        _repeat_matches(start_round=60, player1="p6", player2="d2", p1_wins=4, p2_wins=11)
+    )
+    # Noise checks: Mirror Match (p1 vs p2), Draw (p1 vs d1), Bye (p4) -> all excluded from lift
+    b1_major_matches.extend(
+        [
+            {
+                "round": 80,
+                "phase": 1,
+                "table": 1,
+                "player1": "p1",
+                "player2": "p2",
+                "winner": "p1",
+            },
+            {
+                "round": 81,
+                "phase": 1,
+                "table": 1,
+                "player1": "p1",
+                "player2": "d1",
+                "winner": 0,
+            },
+            {"round": 82, "phase": 1, "table": None, "player1": "p4", "winner": -1},
+            # Top Cut matches: p1, p2, p3, and d1 make Top Cut (p4, p5, p6, d2 do not)
+            {
+                "round": 90,
+                "phase": 2,
+                "match": "T4-1",
+                "player1": "p1",
+                "player2": "d1",
+                "winner": "p1",
+            },
+            {
+                "round": 91,
+                "phase": 2,
+                "match": "T4-2",
+                "player1": "p2",
+                "player2": "d1",
+                "winner": "p2",
+            },
+            {
+                "round": 92,
+                "phase": 2,
+                "match": "T4-3",
+                "player1": "p3",
+                "player2": "d1",
+                "winner": "p3",
+            },
+        ]
+    )
+
+    pairings: dict[str, list[dict[str, Any]]] = {
+        "t_a1_std": [
+            {"round": 1, "phase": 1, "table": 1, "player1": "a1", "player2": "a2", "winner": "a1"},
+        ],
+        "t_b1_major": b1_major_matches,
+        "t_b1_swiss": [
+            {
+                "round": 1,
+                "phase": 1,
+                "table": 1,
+                "player1": "ds1",
+                "player2": "ds_opp",
+                "winner": "ds1",
+            },
+            {
+                "round": 1,
+                "phase": 1,
+                "table": 2,
+                "player1": "ds2",
+                "player2": "ds_opp",
+                "winner": "ds_opp",
+            },
+        ],
+        "t_b1_custom": [
+            {"round": 1, "phase": 1, "table": 1, "player1": "c1", "player2": "c2", "winner": "c1"},
+        ],
+        "t_b1_small": [
+            {"round": 1, "phase": 1, "table": 1, "player1": "s1", "player2": "s2", "winner": "s1"},
+        ],
+    }
+
+    source = InMemoryTournamentSource(
+        tournaments=tournaments,
+        standings=standings,
+        pairings=pairings,
+    )
+    bronze_dir = work_dir / "bronze"
+    collect_tournament_bronze(
+        TournamentBronzeOptions(after="2026-09-01", before="2026-12-31"),
+        source,
+        bronze_dir,
+        log=lambda _msg: None,
+    )
+    return run_dbt_build(
+        cards_parquet,
+        work_dir / "gold" / "analytics.duckdb",
+        work_dir,
+        bronze_tournaments_dir=bronze_dir,
+    )

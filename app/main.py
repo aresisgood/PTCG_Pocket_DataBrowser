@@ -24,6 +24,11 @@ def main() -> None:
                 url_path="matchups",
             ),
             st.Page(
+                "pages/archetype_deep_dive.py",
+                title="原型深潛",
+                url_path="archetype",
+            ),
+            st.Page(
                 "pages/card_browser.py",
                 title="卡牌檢索",
                 url_path="cards",

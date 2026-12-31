@@ -8,6 +8,15 @@
 
 from typing import TYPE_CHECKING, Any
 
+from .archetype_deep_dive import (
+    ArchetypeDeepDiveOptions,
+    ArchetypeDetail,
+    ArchetypeDetailQuery,
+    ArchetypeOption,
+    CardLiftRecord,
+    CardRole,
+    ConsensusCard,
+)
 from .card_catalog import (
     CardAttack,
     CardDetail,
@@ -58,14 +67,21 @@ __all__ = [
     "AnalysisArtifactError",
     "AnalysisEngine",
     "AnalysisSnapshot",
+    "ArchetypeDeepDiveOptions",
+    "ArchetypeDetail",
+    "ArchetypeDetailQuery",
     "ArchetypeIdentity",
+    "ArchetypeOption",
     "CardAttack",
     "CardDetail",
     "CardFilterOptions",
+    "CardLiftRecord",
     "CardPrintRecord",
     "CardRecord",
+    "CardRole",
     "CardSearchPage",
     "CardSearchQuery",
+    "ConsensusCard",
     "DEFAULT_MATCHUP_PRIOR_STRENGTH",
     "FormatEraOption",
     "MatchPhaseFilter",

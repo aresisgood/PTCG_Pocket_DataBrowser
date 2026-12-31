@@ -398,6 +398,161 @@ models:
         data_tests:
           - not_null
 
+  - name: mart_archetype_consensus
+    description: "Consensus Decklist aggregated across all Eligible Tournament single-deck Submitted Decklists per Format Era and Archetype at functional Card granularity."
+    columns:
+      - name: archetype_consensus_id
+        data_tests:
+          - unique
+          - not_null
+      - name: format_era_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_format_era')
+                field: format_era_id
+      - name: archetype_id
+        data_tests:
+          - not_null
+      - name: archetype_name
+        data_tests:
+          - not_null
+      - name: card_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_card')
+                field: card_id
+      - name: card_name
+        data_tests:
+          - not_null
+      - name: card_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["pokemon", "trainer"]
+      - name: canonical_print_id
+        data_tests:
+          - not_null
+      - name: archetype_entries
+        data_tests:
+          - not_null
+      - name: entries_with_card
+        data_tests:
+          - not_null
+      - name: total_copies
+        data_tests:
+          - not_null
+      - name: adoption_rate
+        data_tests:
+          - not_null
+      - name: avg_copies_when_included
+        data_tests:
+          - not_null
+      - name: avg_copies_overall
+        data_tests:
+          - not_null
+      - name: card_role
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["core", "flex", "tech"]
+
+  - name: mart_card_lift
+    description: "Tech Card Win-Rate Lift and Top Cut Rate Lift with dual-group sample sizes, Wilson 95% CIs, Newcombe-Wilson difference CIs, and Empirical Bayes calibration."
+    columns:
+      - name: card_lift_id
+        data_tests:
+          - unique
+          - not_null
+      - name: format_era_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_format_era')
+                field: format_era_id
+      - name: archetype_id
+        data_tests:
+          - not_null
+      - name: archetype_name
+        data_tests:
+          - not_null
+      - name: card_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_card')
+                field: card_id
+      - name: card_name
+        data_tests:
+          - not_null
+      - name: card_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["pokemon", "trainer"]
+      - name: canonical_print_id
+        data_tests:
+          - not_null
+      - name: archetype_entries
+        data_tests:
+          - not_null
+      - name: adoption_rate
+        data_tests:
+          - not_null
+      - name: avg_copies_when_included
+        data_tests:
+          - not_null
+      - name: with_entries
+        data_tests:
+          - not_null
+      - name: without_entries
+        data_tests:
+          - not_null
+      - name: with_non_mirror_wins
+        data_tests:
+          - not_null
+      - name: with_non_mirror_losses
+        data_tests:
+          - not_null
+      - name: with_non_mirror_decisive_matches
+        data_tests:
+          - not_null
+      - name: without_non_mirror_wins
+        data_tests:
+          - not_null
+      - name: without_non_mirror_losses
+        data_tests:
+          - not_null
+      - name: without_non_mirror_decisive_matches
+        data_tests:
+          - not_null
+      - name: is_win_rate_lift_significant
+        data_tests:
+          - not_null
+      - name: with_top_cut_field_entries
+        data_tests:
+          - not_null
+      - name: with_top_cut_entries
+        data_tests:
+          - not_null
+      - name: without_top_cut_field_entries
+        data_tests:
+          - not_null
+      - name: without_top_cut_entries
+        data_tests:
+          - not_null
+      - name: is_top_cut_lift_significant
+        data_tests:
+          - not_null
+
   - name: mart_matchups
     description: "Bidirectional Eligible Tournament Archetype matchup matrix with Empirical Bayes calibration, Wilson 95% CI, and explicit 50% Mirror Match diagonals."
     columns:

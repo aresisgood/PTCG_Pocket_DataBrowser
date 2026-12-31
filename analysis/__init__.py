@@ -70,6 +70,15 @@ from .meta_overview import (
     MetaTrends,
     TournamentTierFilter,
 )
+from .model_types import (
+    BenchmarkMethodMetrics,
+    MatchupModelMetadata,
+    MlMetaPrediction,
+    ModelArtifactError,
+    ModelTrainingPeriod,
+    ShapAttribution,
+    TimeSplitBenchmarkReport,
+)
 from .runtime import (
     AnalysisArtifactError,
     AnalysisEngine,
@@ -84,7 +93,13 @@ from .runtime import (
 
 if TYPE_CHECKING:
     from .build import build_analysis
-    from .model import ModelArtifactError, train_model
+    from .matchup_model import (
+        SymmetricLightGBMModel,
+        evaluate_time_split_benchmark,
+        time_based_split,
+        train_and_save_from_duckdb,
+    )
+    from .model import train_model
 
 __all__ = [
     "AnalysisArtifactError",
@@ -96,6 +111,7 @@ __all__ = [
     "ArchetypeIdentity",
     "ArchetypeMatchCandidate",
     "ArchetypeOption",
+    "BenchmarkMethodMetrics",
     "CalibratedMatchupSummary",
     "CardAttack",
     "CardDetail",
@@ -124,6 +140,7 @@ __all__ = [
     "MatchupMatrixArchetype",
     "MatchupMatrixCell",
     "MatchupMatrixQuery",
+    "MatchupModelMetadata",
     "MatchupSummary",
     "MetaArchetype",
     "MetaArchetypeStats",
@@ -133,32 +150,48 @@ __all__ = [
     "MetaSnapshot",
     "MetaTrendPoint",
     "MetaTrends",
+    "MlMetaPrediction",
     "ModelArtifactError",
+    "ModelTrainingPeriod",
     "NormalizedDeckCard",
     "ParsedDecklist",
     "Prediction",
     "PredictionPolicy",
     "REQUIRED_DECK_SIZE",
     "SetOption",
+    "ShapAttribution",
+    "SymmetricLightGBMModel",
+    "TimeSplitBenchmarkReport",
     "TournamentTierFilter",
     "build_analysis",
     "decode_deck_share_param",
     "empirical_bayes_win_rate",
     "encode_deck_share_param",
+    "evaluate_time_split_benchmark",
     "format_decklist_text",
     "parse_decklist_text",
+    "time_based_split",
+    "train_and_save_from_duckdb",
     "train_model",
     "wilson_ci_95",
 ]
 
 
 def __getattr__(name: str) -> Any:
-    """Lazily expose offline builder/trainer APIs without loading sklearn."""
+    """Lazily expose offline builder/trainer APIs without loading ML libraries."""
     if name == "build_analysis":
         from .build import build_analysis
         return build_analysis
-    if name in {"ModelArtifactError", "train_model"}:
-        from .model import ModelArtifactError, train_model
-        return {"ModelArtifactError": ModelArtifactError,
-                "train_model": train_model}[name]
+    if name == "train_model":
+        from .model import train_model
+        return train_model
+    if name in {
+        "SymmetricLightGBMModel",
+        "evaluate_time_split_benchmark",
+        "time_based_split",
+        "train_and_save_from_duckdb",
+    }:
+        from . import matchup_model
+
+        return getattr(matchup_model, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

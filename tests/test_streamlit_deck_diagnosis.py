@@ -163,3 +163,80 @@ def test_deck_diagnosis_page_handles_missing_duckdb_and_missing_marts_gracefully
     at_missing.switch_page("pages/deck_diagnosis.py").run()
     assert not at_missing.exception
     assert len(at_missing.error) >= 1
+
+
+def test_deck_diagnosis_page_renders_ml_prediction_honest_limitations_and_shap_chart(
+    diagnosis_app_duckdb: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from analysis.matchup_model import train_and_save_from_duckdb
+
+    model_path = tmp_path / "model.joblib"
+    train_and_save_from_duckdb(
+        diagnosis_app_duckdb,
+        model_path,
+        prior_strength=6.0,
+        random_state=42,
+    )
+
+    monkeypatch.setenv("PTCG_DUCKDB_PATH", str(diagnosis_app_duckdb))
+    monkeypatch.setenv("PTCG_MODEL_PATH", str(model_path))
+
+    at = AppTest.from_file(str(APP_MAIN), default_timeout=15)
+    at.run()
+    at.switch_page("pages/deck_diagnosis.py").run()
+    assert not at.exception
+
+    at.text_area(key="diag_paste_text").set_value(_VALID_PIKACHU_TEXT).run()
+    at.button(key="diag_import_button").click().run()
+
+    assert not at.exception
+    assert len(at.error) == 0
+
+    metric_labels = [str(m.label) for m in at.metric]
+    assert "ML 預估環境勝率" in metric_labels
+    ml_metric = next(m for m in at.metric if str(m.label) == "ML 預估環境勝率")
+    assert "%" in str(ml_metric.value)
+
+    # Honest limitations notice is clearly displayed
+    notice_text = "\n".join(
+        [*(str(i.value) for i in at.info), *(str(c.value) for c in at.caption)]
+    )
+    assert "誠實限制標註" in notice_text
+
+    # Top SHAP horizontal bar chart rendered alongside calibrated matchup scatter chart
+    specs = _plotly_specs(at)
+    bar_specs = [
+        spec
+        for spec in specs
+        if spec.get("data")
+        and spec["data"][0].get("type") == "bar"
+        and spec["data"][0].get("orientation") == "h"
+    ]
+    assert len(bar_specs) >= 1
+    assert len(bar_specs[0]["data"][0]["y"]) >= 1
+
+
+def test_deck_diagnosis_page_surfaces_explicit_error_when_model_artifact_is_corrupt(
+    diagnosis_app_duckdb: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corrupt_model = tmp_path / "corrupt_model.joblib"
+    corrupt_model.write_bytes(b"not-a-valid-joblib-model")
+
+    monkeypatch.setenv("PTCG_DUCKDB_PATH", str(diagnosis_app_duckdb))
+    monkeypatch.setenv("PTCG_MODEL_PATH", str(corrupt_model))
+
+    at = AppTest.from_file(str(APP_MAIN), default_timeout=15)
+    at.run()
+    # Non-ML pages remain unaffected even when the optional ML artifact is corrupt
+    assert not at.exception
+    assert len(at.error) == 0
+
+    at.switch_page("pages/deck_diagnosis.py").run()
+
+    assert not at.exception
+    assert len(at.error) >= 1
+    assert any("模型" in str(e.value) or "model" in str(e.value).lower() for e in at.error)

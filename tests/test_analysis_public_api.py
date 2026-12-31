@@ -6,8 +6,16 @@ import sys
 
 def test_importing_analysis_does_not_eagerly_import_sklearn():
     result = subprocess.run(
-        [sys.executable, "-c",
-         "import analysis, sys; assert 'sklearn' not in sys.modules"],
+        [
+            sys.executable,
+            "-c",
+            (
+                "import analysis, sys; "
+                "assert 'sklearn' not in sys.modules; "
+                "assert 'lightgbm' not in sys.modules; "
+                "assert 'shap' not in sys.modules"
+            ),
+        ],
         check=False,
         capture_output=True,
         text=True,

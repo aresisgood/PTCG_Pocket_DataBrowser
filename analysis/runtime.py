@@ -260,12 +260,15 @@ class AnalysisEngine:
         predictor: Any = None,
         policy: PredictionPolicy | None = None,
         duckdb_path: Path | str | None = None,
+        model_path: Path | str | None = None,
+        matchup_model: Any = None,
     ) -> None:
         self._snapshot = snapshot
         self._card_index = card_index or {}
         self._predictor = predictor
         self._policy = policy or PredictionPolicy()
         self._duckdb_path: Path | None = None
+        self._matchup_model: Any = matchup_model
         if duckdb_path is not None:
             resolved = Path(duckdb_path)
             try:
@@ -275,6 +278,12 @@ class AnalysisEngine:
                     f"invalid Gold DuckDB artifact {resolved}: {exc}"
                 ) from exc
             self._duckdb_path = resolved
+        if self._matchup_model is None and model_path is not None:
+            resolved_model = Path(model_path)
+            if resolved_model.is_file():
+                from .matchup_model import SymmetricLightGBMModel
+
+                self._matchup_model = SymmetricLightGBMModel.load(resolved_model)
 
     @classmethod
     def from_duckdb(
@@ -285,6 +294,8 @@ class AnalysisEngine:
         card_index: dict[str, dict[str, Any]] | None = None,
         predictor: Any = None,
         policy: PredictionPolicy | None = None,
+        model_path: Path | str | None = None,
+        matchup_model: Any = None,
     ) -> AnalysisEngine:
         return cls(
             snapshot,
@@ -292,6 +303,8 @@ class AnalysisEngine:
             predictor=predictor,
             policy=policy,
             duckdb_path=duckdb_path,
+            model_path=model_path,
+            matchup_model=matchup_model,
         )
 
     def _require_snapshot(self) -> AnalysisSnapshot:
@@ -413,6 +426,7 @@ class AnalysisEngine:
                 db_path,
                 query,
                 thresholds=thresholds,
+                matchup_model=self._matchup_model,
             ),
         )
 

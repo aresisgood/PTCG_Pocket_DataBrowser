@@ -5,13 +5,15 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import duckdb
 
 from .deck_codec import DeckCardInput
+from .matchup_features import CatalogCardMeta, load_catalog_card_meta_duckdb
 from .matchup_matrix import (
     DEFAULT_MATCHUP_PRIOR_STRENGTH,
     _validate_prior_strength,
@@ -19,6 +21,7 @@ from .matchup_matrix import (
     wilson_ci_95,
 )
 from .meta_overview import VALID_TIERS, FormatEraOption, TournamentTierFilter
+from .model_types import MatchupModelMetadata, MlMetaPrediction, ShapAttribution
 
 REQUIRED_DECK_SIZE = 20
 MAX_COPIES_PER_CARD_NAME = 2
@@ -47,7 +50,31 @@ _REQUIRED_DIAGNOSIS_TABLES = frozenset(
 _ML_UNAVAILABLE_MESSAGE = (
     "目前尚未載入非線性 ML 對戰模型，已優雅降級為 Empirical Bayes 校準查表診斷。"
 )
+_ML_LIMITATION_MESSAGE = (
+    "誠實限制標註：ML 預估係以歷史合格賽事之 20 張 Submitted Decklist 特徵與對稱 LightGBM "
+    "模型推估對當前環境 Consensus Decklist 的平均勝率，無法捕捉未見新卡特效、"
+    "牌手操作差距或先後手運氣，建議搭配上方 Empirical Bayes 校準對戰表一併判讀。"
+)
+_ML_INVALID_DECK_MESSAGE = "牌組未通過構築規則驗證，未執行非線性 ML 模型勝率預估。"
+_ML_NO_META_OPPONENTS_MESSAGE = (
+    "目前篩選的 Format Era／賽事層級尚無足夠的對手 Consensus Decklist，無法執行 ML 環境勝率推估。"
+)
 _PRINT_ID_RE = re.compile(r"^([A-Za-z0-9-]+?)[-\s/](0*)([0-9]+[A-Za-z]*)$")
+
+
+class _MatchupPredictorProtocol(Protocol):
+    @property
+    def metadata(self) -> MatchupModelMetadata: ...
+
+    def predict_against_meta(
+        self,
+        deck_counts: Mapping[str, float],
+        opponent_decks: Mapping[str, Mapping[str, float]],
+        opponent_shares: Mapping[str, float],
+        catalog: Mapping[str, CatalogCardMeta],
+        *,
+        top_k_shap: int = 10,
+    ) -> MlMetaPrediction | None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +214,10 @@ class DeckDiagnosisResult:
     ml_available: bool = False
     ml_win_rate: float | None = None
     ml_message: str | None = _ML_UNAVAILABLE_MESSAGE
+    ml_shap_attributions: tuple[ShapAttribution, ...] = ()
+    ml_opponents_evaluated: int = 0
+    ml_meta_coverage: float = 0.0
+    ml_model_metadata: MatchupModelMetadata | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -616,6 +647,7 @@ def _compute_calibrated_prediction(
         WHERE {slice_where}
         GROUP BY archetype_id
         HAVING SUM(entries) > 0
+        ORDER BY archetype_id ASC
         """,
         slice_params,
     ).fetchall()
@@ -736,6 +768,180 @@ def _compute_calibrated_prediction(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _MlDiagnosisOutput:
+    available: bool
+    win_rate: float | None
+    message: str | None
+    shap_attributions: tuple[ShapAttribution, ...]
+    opponents_evaluated: int
+    meta_coverage: float
+    model_metadata: MatchupModelMetadata | None
+
+
+def _empty_ml_output(
+    *,
+    available: bool,
+    message: str,
+    model_metadata: MatchupModelMetadata | None = None,
+) -> _MlDiagnosisOutput:
+    return _MlDiagnosisOutput(
+        available=available,
+        win_rate=None,
+        message=message,
+        shap_attributions=(),
+        opponents_evaluated=0,
+        meta_coverage=0.0,
+        model_metadata=model_metadata,
+    )
+
+
+def _materialize_consensus_deck_20(
+    ranked_cards: Sequence[tuple[str, float, float, float]],
+) -> dict[str, float]:
+    """Reconstruct a discrete 20-card deck from Consensus Decklist rows to avoid train-serve skew.
+
+    Each tuple is (card_id, adoption_rate, avg_copies_when_included, avg_copies_overall),
+    ordered from highest adoption to lowest.
+    """
+    deck: dict[str, float] = {}
+    remaining = REQUIRED_DECK_SIZE
+    for card_id, _adoption, avg_when_included, avg_overall in ranked_cards:
+        if remaining <= 0:
+            break
+        desired = 2 if (avg_overall >= 1.4 or avg_when_included >= 1.6) else 1
+        copies = min(MAX_COPIES_PER_CARD_NAME, desired, remaining)
+        if copies > 0:
+            deck[card_id] = float(copies)
+            remaining -= copies
+    if remaining > 0:
+        for card_id, _adoption, _avg_when_included, _avg_overall in ranked_cards:
+            if remaining <= 0:
+                break
+            current = int(deck.get(card_id, 0.0))
+            room = MAX_COPIES_PER_CARD_NAME - current
+            if room > 0:
+                add = min(room, remaining)
+                deck[card_id] = float(current + add)
+                remaining -= add
+    return deck
+
+
+def _compute_ml_diagnosis(
+    con: duckdb.DuckDBPyConnection,
+    *,
+    matchup_model: _MatchupPredictorProtocol | None,
+    normalized_cards: tuple[NormalizedDeckCard, ...],
+    era_id: str | None,
+    tournament_tier: TournamentTierFilter,
+    top_k_shap: int = 10,
+) -> _MlDiagnosisOutput:
+    if matchup_model is None:
+        return _empty_ml_output(available=False, message=_ML_UNAVAILABLE_MESSAGE)
+
+    metadata = matchup_model.metadata
+    if not normalized_cards or era_id is None:
+        return _empty_ml_output(
+            available=True,
+            message=_ML_NO_META_OPPONENTS_MESSAGE,
+            model_metadata=metadata,
+        )
+
+    slice_clauses = ["format_era_id = ?"]
+    slice_params: list[Any] = [era_id]
+    if tournament_tier != "all":
+        slice_clauses.append("tournament_tier = ?")
+        slice_params.append(tournament_tier)
+    slice_where = " AND ".join(slice_clauses)
+
+    meta_rows = con.execute(
+        f"""
+        SELECT
+            archetype_id,
+            CAST(SUM(entries) AS INTEGER) AS entries
+        FROM mart_meta_summary
+        WHERE {slice_where}
+          AND archetype_id != 'unclassified'
+        GROUP BY archetype_id
+        HAVING SUM(entries) > 0
+        ORDER BY archetype_id ASC
+        """,
+        slice_params,
+    ).fetchall()
+    total_entries = sum(int(row[1]) for row in meta_rows)
+    if total_entries <= 0:
+        return _empty_ml_output(
+            available=True,
+            message=_ML_NO_META_OPPONENTS_MESSAGE,
+            model_metadata=metadata,
+        )
+    opponent_shares = {str(row[0]): int(row[1]) / total_entries for row in meta_rows}
+
+    consensus_rows = con.execute(
+        """
+        SELECT
+            archetype_id,
+            card_id,
+            adoption_rate,
+            avg_copies_when_included,
+            avg_copies_overall
+        FROM mart_archetype_consensus
+        WHERE format_era_id = ?
+        ORDER BY
+            archetype_id ASC,
+            adoption_rate DESC,
+            avg_copies_overall DESC,
+            card_id ASC
+        """,
+        [era_id],
+    ).fetchall()
+    ranked_opp_cards: dict[str, list[tuple[str, float, float, float]]] = defaultdict(list)
+    for row in consensus_rows:
+        arch_id = str(row[0])
+        if arch_id in opponent_shares:
+            ranked_opp_cards[arch_id].append(
+                (str(row[1]), float(row[2]), float(row[3]), float(row[4]))
+            )
+
+    opponent_decks = {
+        arch_id: deck
+        for arch_id, cards in ranked_opp_cards.items()
+        if (deck := _materialize_consensus_deck_20(cards))
+    }
+
+    if not opponent_decks:
+        return _empty_ml_output(
+            available=True,
+            message=_ML_NO_META_OPPONENTS_MESSAGE,
+            model_metadata=metadata,
+        )
+
+    catalog = load_catalog_card_meta_duckdb(con)
+    user_deck_counts = {card.card_id: float(card.count) for card in normalized_cards}
+    prediction = matchup_model.predict_against_meta(
+        user_deck_counts,
+        opponent_decks,
+        opponent_shares,
+        catalog,
+        top_k_shap=top_k_shap,
+    )
+    if prediction is None:
+        return _empty_ml_output(
+            available=True,
+            message=_ML_NO_META_OPPONENTS_MESSAGE,
+            model_metadata=metadata,
+        )
+    return _MlDiagnosisOutput(
+        available=True,
+        win_rate=prediction.win_rate,
+        message=_ML_LIMITATION_MESSAGE,
+        shap_attributions=prediction.shap_attributions,
+        opponents_evaluated=prediction.opponents_evaluated,
+        meta_coverage=prediction.meta_coverage,
+        model_metadata=prediction.model_metadata,
+    )
+
+
 def _unknown_result(
     *,
     format_era_id: str | None,
@@ -749,7 +955,17 @@ def _unknown_result(
     archetype_name: str | None = None,
     similarity: float = 0.0,
     candidates: tuple[ArchetypeMatchCandidate, ...] = (),
+    ml: _MlDiagnosisOutput | None = None,
 ) -> DeckDiagnosisResult:
+    effective_ml = ml or _MlDiagnosisOutput(
+        available=False,
+        win_rate=None,
+        message=_ML_UNAVAILABLE_MESSAGE,
+        shap_attributions=(),
+        opponents_evaluated=0,
+        meta_coverage=0.0,
+        model_metadata=None,
+    )
     return DeckDiagnosisResult(
         format_era_id=format_era_id,
         era_name=era_name,
@@ -768,6 +984,13 @@ def _unknown_result(
         message=message,
         best_matchups=(),
         worst_matchups=(),
+        ml_available=effective_ml.available,
+        ml_win_rate=effective_ml.win_rate,
+        ml_message=effective_ml.message,
+        ml_shap_attributions=effective_ml.shap_attributions,
+        ml_opponents_evaluated=effective_ml.opponents_evaluated,
+        ml_meta_coverage=effective_ml.meta_coverage,
+        ml_model_metadata=effective_ml.model_metadata,
     )
 
 
@@ -788,6 +1011,7 @@ def diagnose_deck_duckdb(
     query: DeckDiagnosisQuery,
     *,
     thresholds: DeckDiagnosisThresholds | None = None,
+    matchup_model: _MatchupPredictorProtocol | None = None,
 ) -> DeckDiagnosisResult:
     """Validate, normalize, classify, and predict a deck against Gold DuckDB."""
     effective_thresholds = thresholds or DeckDiagnosisThresholds()
@@ -805,6 +1029,19 @@ def diagnose_deck_duckdb(
         )
 
         if not validation.is_valid and not query.allow_invalid_deck_prediction:
+            invalid_ml = (
+                _MlDiagnosisOutput(
+                    available=True,
+                    win_rate=None,
+                    message=_ML_INVALID_DECK_MESSAGE,
+                    shap_attributions=(),
+                    opponents_evaluated=0,
+                    meta_coverage=0.0,
+                    model_metadata=matchup_model.metadata,
+                )
+                if matchup_model is not None
+                else None
+            )
             return _unknown_result(
                 format_era_id=era_id,
                 era_name=era_name,
@@ -816,7 +1053,16 @@ def diagnose_deck_duckdb(
                     "牌組未通過 PTCG Pocket 構築規則驗證，"
                     "請先修正違規項目後再進行環境勝率診斷。"
                 ),
+                ml=invalid_ml,
             )
+
+        ml_output = _compute_ml_diagnosis(
+            con,
+            matchup_model=matchup_model,
+            normalized_cards=normalized_cards,
+            era_id=era_id,
+            tournament_tier=query.tournament_tier,
+        )
 
         if era_id is None:
             return _unknown_result(
@@ -827,6 +1073,7 @@ def diagnose_deck_duckdb(
                 validation=validation,
                 normalized_cards=normalized_cards,
                 message="目前資料庫中尚無可用的 Format Era 與 Consensus Decklist 資料。",
+                ml=ml_output,
             )
 
         profiles = _load_era_consensus_profiles(con, era_id)
@@ -842,6 +1089,7 @@ def diagnose_deck_duckdb(
                     f"Format Era `{era_id}` 尚無可用的 Consensus Decklist 資料，"
                     "無法進行原型分類與查表預測。"
                 ),
+                ml=ml_output,
             )
 
         candidates = _rank_archetype_candidates(normalized_cards, profiles)
@@ -865,6 +1113,7 @@ def diagnose_deck_duckdb(
                     f"低於門檻 {effective_thresholds.similarity_threshold * 100:.0f}%）；"
                     "屬自製或資料外牌組，無法以原型查表預測。"
                 ),
+                ml=ml_output,
             )
 
         prediction = _compute_calibrated_prediction(
@@ -894,6 +1143,7 @@ def diagnose_deck_duckdb(
                 f"{best_candidate.similarity * 100:.1f}%），但目前篩選條件下的"
                 "非鏡像對局樣本不足，無法產出 Empirical Bayes 校準勝率估計。"
             ),
+            ml=ml_output,
         )
 
     confidence = _determine_confidence(
@@ -929,4 +1179,11 @@ def diagnose_deck_duckdb(
         message=message,
         best_matchups=prediction.best_matchups,
         worst_matchups=prediction.worst_matchups,
+        ml_available=ml_output.available,
+        ml_win_rate=ml_output.win_rate,
+        ml_message=ml_output.message,
+        ml_shap_attributions=ml_output.shap_attributions,
+        ml_opponents_evaluated=ml_output.opponents_evaluated,
+        ml_meta_coverage=ml_output.meta_coverage,
+        ml_model_metadata=ml_output.model_metadata,
     )

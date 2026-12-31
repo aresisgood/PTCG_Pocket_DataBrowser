@@ -17,12 +17,9 @@ from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from .features import FEATURE_NAMES, feature_vector
+from .model_types import ModelArtifactError
 
 MODEL_ARTIFACT_VERSION = 1
-
-
-class ModelArtifactError(RuntimeError):
-    """A present ML artifact is corrupt or incompatible."""
 
 
 def archetype_features(decklists: dict[str, Any],

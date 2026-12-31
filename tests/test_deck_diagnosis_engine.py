@@ -468,3 +468,112 @@ def test_parse_decklist_text_and_url_share_param_roundtrip() -> None:
         DeckCardInput("A1-96", 2),
         DeckCardInput("A1-225", 1),
     )
+
+
+def test_diagnose_deck_with_loaded_matchup_model_returns_ml_prediction_shap_and_homebrew_support(
+    diagnosis_duckdb: Path,
+    tmp_path: Path,
+) -> None:
+    from analysis import PredictionPolicy
+    from analysis.matchup_model import MATCHUP_MODEL_ARTIFACT_VERSION, train_and_save_from_duckdb
+
+    model_path = tmp_path / "model.joblib"
+    _model, report = train_and_save_from_duckdb(
+        diagnosis_duckdb,
+        model_path,
+        prior_strength=6.0,
+        random_state=42,
+    )
+
+    engine = AnalysisEngine.from_duckdb(diagnosis_duckdb, model_path=model_path)
+    regular = engine.diagnose_deck(
+        DeckDiagnosisQuery(cards=_valid_pikachu_cards(use_alt_art=False), format_era_id="B1")
+    )
+    alt_art = engine.diagnose_deck(
+        DeckDiagnosisQuery(cards=_valid_pikachu_cards(use_alt_art=True), format_era_id="B1")
+    )
+
+    assert regular.ml_available is True
+    assert regular.ml_win_rate is not None
+    assert 0.0 <= regular.ml_win_rate <= 1.0
+    assert regular.ml_opponents_evaluated >= 2
+    assert regular.ml_meta_coverage > 0.0
+    assert len(regular.ml_shap_attributions) > 0
+    assert all(attr.label for attr in regular.ml_shap_attributions)
+    assert regular.ml_model_metadata is not None
+    assert regular.ml_model_metadata.artifact_version == MATCHUP_MODEL_ARTIFACT_VERSION
+    assert regular.ml_model_metadata.benchmark == report
+    assert regular.ml_message is not None
+
+    # Alt-art normalization preserves identical ML prediction and SHAP attributions
+    assert alt_art.ml_win_rate == pytest.approx(regular.ml_win_rate, abs=1e-12)
+    assert alt_art.ml_shap_attributions == regular.ml_shap_attributions
+
+    # Unmatched homebrew deck still receives ML prediction & SHAP attributions
+    strict_engine = AnalysisEngine.from_duckdb(
+        diagnosis_duckdb,
+        model_path=model_path,
+        policy=PredictionPolicy(similarity_threshold=0.95),
+    )
+    homebrew = strict_engine.diagnose_deck(
+        DeckDiagnosisQuery(
+            cards=(
+                DeckCardInput("C1-1", 2),
+                DeckCardInput("B1-30", 2),
+                DeckCardInput("A1-94", 2),
+                DeckCardInput("A1-95", 2),
+                DeckCardInput("A2-147", 2),
+                DeckCardInput("A2-148", 2),
+                DeckCardInput("A1-216", 2),
+                DeckCardInput("A1a-68", 2),
+                DeckCardInput("P-A-1", 2),
+                DeckCardInput("A1-223", 2),
+            ),
+            format_era_id="B1",
+        )
+    )
+    assert homebrew.validation.is_valid is True
+    assert homebrew.archetype_id is None
+    assert homebrew.calibrated_win_rate is None
+    assert homebrew.ml_available is True
+    assert homebrew.ml_win_rate is not None
+    assert 0.0 <= homebrew.ml_win_rate <= 1.0
+    assert len(homebrew.ml_shap_attributions) > 0
+
+
+def test_analysis_engine_degrades_when_model_missing_and_fails_on_corrupt_or_incompatible_model(
+    diagnosis_duckdb: Path,
+    tmp_path: Path,
+) -> None:
+    import joblib
+
+    from analysis import ModelArtifactError
+
+    # 1. Missing model path -> graceful degradation
+    missing_engine = AnalysisEngine.from_duckdb(
+        diagnosis_duckdb,
+        model_path=tmp_path / "does_not_exist.joblib",
+    )
+    degraded = missing_engine.diagnose_deck(
+        DeckDiagnosisQuery(cards=_valid_pikachu_cards(), format_era_id="B1")
+    )
+    assert degraded.ml_available is False
+    assert degraded.ml_win_rate is None
+    assert degraded.ml_shap_attributions == ()
+    assert degraded.ml_model_metadata is None
+    assert degraded.ml_message is not None
+
+    # 2. Present corrupt model -> explicit ModelArtifactError
+    corrupt_path = tmp_path / "corrupt.joblib"
+    corrupt_path.write_bytes(b"corrupt")
+    with pytest.raises(ModelArtifactError, match="invalid model artifact"):
+        AnalysisEngine.from_duckdb(diagnosis_duckdb, model_path=corrupt_path)
+
+    # 3. Incompatible version (legacy v1) -> explicit ModelArtifactError
+    v1_path = tmp_path / "legacy_v1.joblib"
+    joblib.dump(
+        {"artifact_version": 1, "feature_schema": [], "pipe": None, "features": {}},
+        v1_path,
+    )
+    with pytest.raises(ModelArtifactError, match="unsupported model artifact version"):
+        AnalysisEngine.from_duckdb(diagnosis_duckdb, model_path=v1_path)

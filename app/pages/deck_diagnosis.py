@@ -20,6 +20,9 @@ from analysis import (
     DeckCardInput,
     DeckDiagnosisQuery,
     DeckDiagnosisResult,
+    ModelArtifactError,
+    ShapAttribution,
+    TimeSplitBenchmarkReport,
     TournamentTierFilter,
     decode_deck_share_param,
     encode_deck_share_param,
@@ -46,6 +49,74 @@ _CONFIDENCE_LABELS: dict[str, str] = {
 
 def _pct(value: float | None) -> str:
     return f"{value * 100:.1f}%" if value is not None else "—"
+
+
+def _format_iso_date_tw(iso_date: str) -> str:
+    return iso_date.replace("-", "/")
+
+
+def _build_shap_figure(
+    attributions: tuple[ShapAttribution, ...],
+) -> go.Figure | None:
+    if not attributions:
+        return None
+    # Display highest-|SHAP| feature at the top of the horizontal bar chart
+    ordered = list(reversed(attributions))
+    labels = [item.label for item in ordered]
+    values = [round(item.shap_value, 4) for item in ordered]
+    colors = ["#16a34a" if item.shap_value >= 0 else "#dc2626" for item in ordered]
+    directions = ["正向推升勝率" if item.shap_value >= 0 else "負向拉低勝率" for item in ordered]
+    customdata = [[f"{item.shap_value:+.4f}", direction] for item, direction in zip(
+        ordered, directions, strict=True
+    )]
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                x=values,
+                y=labels,
+                orientation="h",
+                marker={"color": colors},
+                customdata=customdata,
+                hovertemplate=(
+                    "<b>%{y}</b><br>"
+                    "SHAP Log-odds 貢獻：%{customdata[0]}<br>"
+                    "影響方向：%{customdata[1]}"
+                    "<extra></extra>"
+                ),
+            )
+        ]
+    )
+    fig.add_vline(x=0, line_dash="dash", line_color="#64748b", annotation_text="50% 基準")
+    fig.update_layout(
+        title="Top SHAP 正負向特徵歸因（對稱 LightGBM，對數勝算貢獻）",
+        xaxis={"title": "SHAP 貢獻值（正值 = 推升勝率，負值 = 拉低勝率）"},
+        yaxis={"title": ""},
+        height=max(280, min(620, 120 + len(ordered) * 34)),
+        margin={"l": 190, "r": 40, "t": 55, "b": 40},
+    )
+    return fig
+
+
+def _build_benchmark_table(report: TimeSplitBenchmarkReport) -> pd.DataFrame:
+    rows = [
+        ("未平滑查表", report.raw_lookup),
+        (f"Empirical Bayes 查表 (prior={report.prior_strength:.1f})", report.empirical_bayes),
+        ("線性基準（Logistic Regression）", report.linear_baseline),
+        ("對稱 LightGBM（本模型）", report.lightgbm),
+    ]
+    return pd.DataFrame(
+        [
+            {
+                "方法": name,
+                "AUC": f"{m.auc:.4f}" if m.auc is not None else "—",
+                "Log-loss": f"{m.log_loss:.4f}",
+                "Brier Score": f"{m.brier_score:.4f}",
+                "準確率": _pct(m.accuracy),
+            }
+            for name, m in rows
+        ]
+    )
 
 
 def _ci_text(rate: float, lower: float, upper: float) -> str:
@@ -323,9 +394,63 @@ def _render_diagnosis_result(result: DeckDiagnosisResult) -> None:
             st.dataframe(cand_df, width="stretch", hide_index=True)
 
     st.divider()
-    st.subheader("3. 非線性 ML 模型預估")
+    st.subheader("3. 非線性 ML 模型預估與 SHAP 特徵歸因")
     if result.ml_available and result.ml_win_rate is not None:
-        st.metric("ML 預估環境勝率", _pct(result.ml_win_rate))
+        meta = result.ml_model_metadata
+        bench = meta.benchmark if meta is not None else None
+        ml_col1, ml_col2, ml_col3, ml_col4 = st.columns(4)
+        ml_col1.metric(
+            "ML 預估環境勝率",
+            _pct(result.ml_win_rate),
+            help="對稱 LightGBM（0.5 × (P(A, B) + 1 − P(B, A))）依對手 Meta 佔比加權平均",
+        )
+        ml_col2.metric(
+            "ML 評估 Meta 涵蓋率",
+            _pct(result.ml_meta_coverage),
+            help=f"涵蓋 {result.ml_opponents_evaluated} 個環境對手 Archetype 的 Consensus Decklist",
+        )
+        ml_col3.metric(
+            "時間切分驗證 AUC",
+            f"{bench.lightgbm.auc:.3f}" if bench and bench.lightgbm.auc is not None else "—",
+            help="以嚴格 Time-based Split 保留未來賽事評估之 ROC AUC",
+        )
+        ml_col4.metric(
+            "驗證 Log-loss / Brier",
+            (
+                f"{bench.lightgbm.log_loss:.3f} / {bench.lightgbm.brier_score:.3f}"
+                if bench is not None
+                else "—"
+            ),
+            help="數值越低代表勝率機率校準越佳",
+        )
+
+        if result.ml_message:
+            st.info(result.ml_message)
+
+        if meta is not None:
+            period = meta.training_period
+            st.caption(
+                f"模型產物 v{meta.artifact_version}（{meta.model_type}）｜"
+                f"訓練期間：{_format_iso_date_tw(period.start_date)} – "
+                f"{_format_iso_date_tw(period.end_date)}"
+                f"（{period.tournaments:,} 場賽事／{period.matches:,} 場決勝對局、"
+                f"{meta.feature_count} 維特徵）"
+            )
+
+        shap_fig = _build_shap_figure(result.ml_shap_attributions)
+        if shap_fig is not None:
+            st.plotly_chart(shap_fig, width="stretch")
+
+        if bench is not None:
+            with st.expander("檢視 Time-based Split 四方法離線評估對照報告", expanded=False):
+                st.caption(
+                    f"訓練期：{_format_iso_date_tw(bench.train_start_date)} – "
+                    f"{_format_iso_date_tw(bench.train_end_date)}（{bench.n_train_matches:,} 場）"
+                    f" → 測試期：{_format_iso_date_tw(bench.test_start_date)} – "
+                    f"{_format_iso_date_tw(bench.test_end_date)}（{bench.n_test_matches:,} 場，"
+                    f"查表未見對戰佔比 {bench.unseen_archetype_pair_fraction * 100:.1f}%）"
+                )
+                st.dataframe(_build_benchmark_table(bench), width="stretch", hide_index=True)
     else:
         st.info(
             result.ml_message
@@ -527,8 +652,10 @@ def render_deck_diagnosis(engine: AnalysisEngine) -> None:
 def deck_diagnosis_page() -> None:
     """Page entrypoint for Streamlit navigation."""
     try:
-        engine = load_engine()
+        engine = load_engine(include_model=True)
         render_deck_diagnosis(engine)
+    except ModelArtifactError as exc:
+        st.error(f"非線性 ML 模型產物損毀或版本／特徵不相容：{exc}")
     except AnalysisArtifactError as exc:
         st.error(f"無法載入 Gold DuckDB 牌組診斷資料：{exc}")
 

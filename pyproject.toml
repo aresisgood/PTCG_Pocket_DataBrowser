@@ -25,6 +25,8 @@ dependencies = [
     "dbt-duckdb>=1.9,<2",
     "streamlit>=1.41,<2",
     "plotly>=5.24,<7",
+    "lightgbm>=4.5,<5",
+    "shap>=0.46,<1",
 ]
 
 [dependency-groups]
@@ -65,5 +67,5 @@ warn_redundant_casts = true
 check_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["sklearn.*", "joblib.*", "pandas.*", "pyarrow.*", "pandera.*", "plotly.*"]
+module = ["sklearn.*", "joblib.*", "pandas.*", "pyarrow.*", "pandera.*", "plotly.*", "lightgbm.*", "shap.*"]
 ignore_missing_imports = true

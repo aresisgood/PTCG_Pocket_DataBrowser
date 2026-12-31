@@ -1,10 +1,8 @@
-"""Streamlit multi-page application skeleton for PTCG Pocket Meta Intelligence."""
+"""Streamlit multi-page application for PTCG Pocket Meta Intelligence."""
 
 from __future__ import annotations
 
 import streamlit as st
-
-from app.pages.card_browser import card_browser_page
 
 
 def main() -> None:
@@ -15,10 +13,15 @@ def main() -> None:
     navigation = st.navigation(
         [
             st.Page(
-                card_browser_page,
+                "pages/meta_overview.py",
+                title="環境總覽",
+                url_path="meta",
+                default=True,
+            ),
+            st.Page(
+                "pages/card_browser.py",
                 title="卡牌檢索",
                 url_path="cards",
-                default=True,
             ),
         ]
     )

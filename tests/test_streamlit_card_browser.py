@@ -115,6 +115,7 @@ def test_card_browser_renders_paginates_filters_and_switches_card_prints(
     monkeypatch.setenv("PTCG_DUCKDB_PATH", str(browser_gold_duckdb))
     at = AppTest.from_file(str(APP_MAIN), default_timeout=15)
     at.run()
+    at.switch_page("pages/card_browser.py").run()
 
     assert not at.exception
     initial_text = _all_text(at)
@@ -180,6 +181,7 @@ def test_card_browser_handles_missing_duckdb_gracefully(
     monkeypatch.setenv("PTCG_DUCKDB_PATH", str(tmp_path / "missing.duckdb"))
     at = AppTest.from_file(str(APP_MAIN), default_timeout=15)
     at.run()
+    at.switch_page("pages/card_browser.py").run()
 
     assert not at.exception
     assert len(at.error) >= 1

@@ -280,3 +280,7 @@ def card_browser_page() -> None:
         st.error(f"無法載入 Gold DuckDB 卡牌資料：{exc}")
         return
     render_card_browser(engine)
+
+
+if __name__ == "__main__":
+    card_browser_page()

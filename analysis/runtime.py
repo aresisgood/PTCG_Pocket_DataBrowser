@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +22,15 @@ from .card_catalog import (
 )
 from .classify import classify_deck
 from .features import deck_card_identity
+from .meta_overview import (
+    MetaFilterOptions,
+    MetaOverview,
+    MetaQuery,
+    MetaTrends,
+    meta_filter_options_duckdb,
+    meta_overview_duckdb,
+    meta_trends_duckdb,
+)
 from .predict import predict_win_rate
 
 Confidence = Literal["high", "medium", "low", "unknown"]
@@ -279,7 +288,7 @@ class AnalysisEngine:
         db_path = self._require_duckdb()
         try:
             return fn(db_path)
-        except (OSError, duckdb.Error) as exc:
+        except (OSError, ValueError, duckdb.Error) as exc:
             raise AnalysisArtifactError(f"{label} query failed: {exc}") from exc
 
     def search_cards(self, query: CardSearchQuery | None = None) -> CardSearchPage:
@@ -299,6 +308,33 @@ class AnalysisEngine:
         return self._run_duckdb_query(
             "card filter options",
             card_filter_options_duckdb,
+        )
+
+    def meta_filter_options(self) -> MetaFilterOptions:
+        return self._run_duckdb_query(
+            "meta filter options",
+            meta_filter_options_duckdb,
+        )
+
+    def meta_overview(self, query: MetaQuery | None = None) -> MetaOverview:
+        effective = query or MetaQuery()
+        return self._run_duckdb_query(
+            "meta overview",
+            lambda db_path: meta_overview_duckdb(db_path, effective),
+        )
+
+    def meta_trends(
+        self,
+        query: MetaQuery | None = None,
+        *,
+        archetype_ids: Sequence[str] | None = None,
+    ) -> MetaTrends:
+        effective = query or MetaQuery()
+        return self._run_duckdb_query(
+            "meta trends",
+            lambda db_path: meta_trends_duckdb(
+                db_path, effective, archetype_ids=archetype_ids
+            ),
         )
 
     def predict(self, deck: dict[str, Any] | list[dict[str, Any]]) -> Prediction:

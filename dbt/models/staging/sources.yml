@@ -8,3 +8,19 @@ sources:
         description: "Raw Bronze Card Print records from Limitless TCG."
         meta:
           external_location: "read_parquet('{{ env_var(\"PTCG_BRONZE_CARDS_PARQUET\", \"data/bronze/cards.parquet\") }}')"
+      - name: tournaments
+        description: "Raw Bronze Tournament records partitioned by year_month."
+        meta:
+          external_location: "read_parquet('{{ env_var(\"PTCG_BRONZE_TOURNAMENTS_PARQUET\", \"data/bronze/tournaments/year_month=*/data.parquet\") }}', hive_partitioning=true)"
+      - name: entries
+        description: "Raw Bronze Tournament Entry records partitioned by year_month."
+        meta:
+          external_location: "read_parquet('{{ env_var(\"PTCG_BRONZE_ENTRIES_PARQUET\", \"data/bronze/entries/year_month=*/data.parquet\") }}', hive_partitioning=true)"
+      - name: entry_cards
+        description: "Raw Bronze Submitted Decklist card records partitioned by year_month."
+        meta:
+          external_location: "read_parquet('{{ env_var(\"PTCG_BRONZE_ENTRY_CARDS_PARQUET\", \"data/bronze/entry_cards/year_month=*/data.parquet\") }}', hive_partitioning=true)"
+      - name: matches
+        description: "Raw Bronze Match records partitioned by year_month."
+        meta:
+          external_location: "read_parquet('{{ env_var(\"PTCG_BRONZE_MATCHES_PARQUET\", \"data/bronze/matches/year_month=*/data.parquet\") }}', hive_partitioning=true)"

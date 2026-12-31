@@ -1,5 +1,5 @@
 """analysis.build 的單元測試(合成 dataset）。"""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from analysis.build import build_analysis
 from analysis.runtime import AnalysisSnapshot
@@ -32,7 +32,7 @@ def test_build_includes_matchups_and_meta():
 
 
 def test_build_returns_versioned_snapshot_with_injected_clock():
-    now = datetime(2026, 8, 13, 1, 2, 3, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 13, 1, 2, 3, tzinfo=UTC)
 
     out = build_analysis(DATASET, clock=lambda: now)
 

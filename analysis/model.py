@@ -96,7 +96,7 @@ class WinModel:
         )
 
     @classmethod
-    def load(cls, path) -> "WinModel":
+    def load(cls, path) -> WinModel:
         try:
             blob = joblib.load(path)
         except Exception as exc:

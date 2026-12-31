@@ -51,8 +51,8 @@ def parse_card_urls(html: str, set_id: str) -> list[str]:
     pattern = re.compile(rf"^/cards/{re.escape(set_id)}/\d+$")
     seen: dict[str, None] = {}  # 保留順序、去除重複
     for a in soup.select("a[href]"):
-        href = a["href"]
-        if pattern.match(href):
+        href = a.get("href")
+        if isinstance(href, str) and pattern.match(href):
             seen[BASE_URL + href] = None
     return list(seen)
 

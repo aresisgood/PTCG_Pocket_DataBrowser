@@ -3,8 +3,9 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from scraper import card_catalog
-from scraper.config import CARDS_INDEX_URL
 from scraper.card_catalog import (
     CardCollectionOptions,
     CollectionError,
@@ -13,9 +14,9 @@ from scraper.card_catalog import (
     InMemoryCardSource,
     collect_card_catalog,
 )
+from scraper.config import CARDS_INDEX_URL
 from scraper.fetch import FetchError
 from scraper.models import CARD_KEYS, CardSchema
-import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

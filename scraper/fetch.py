@@ -10,7 +10,11 @@ from typing import Any
 import requests
 
 from .config import (
-    HEADERS, MAX_RETRIES, RATE_LIMIT_WAIT, REQUEST_TIMEOUT, RETRY_BACKOFF,
+    HEADERS,
+    MAX_RETRIES,
+    RATE_LIMIT_WAIT,
+    REQUEST_TIMEOUT,
+    RETRY_BACKOFF,
 )
 
 

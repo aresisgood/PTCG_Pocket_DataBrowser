@@ -1,5 +1,4 @@
 """analysis.predict 的單元測試(純函式,合成對戰表)。"""
-import pytest
 
 from analysis.predict import predict_win_rate
 

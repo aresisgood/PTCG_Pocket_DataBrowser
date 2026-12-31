@@ -1,5 +1,4 @@
 """analysis.matchups 的單元測試（純函式,合成資料,結果可完全預期）。"""
-import pytest
 
 from analysis.matchups import matchup_table, meta_share, overall_win_rates
 

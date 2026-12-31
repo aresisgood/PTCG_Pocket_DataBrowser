@@ -38,11 +38,11 @@ flowchart LR
 
 ## 在本機執行
 
-先安裝專案相依套件，再啟動 API：
+本專案支援 Python 3.11 與 3.12，並以 `pyproject.toml` 與 `uv.lock` 集中管理相依套件。先同步環境，再啟動 API：
 
 ```bash
-python -m pip install -r requirements.txt
-python -m uvicorn api.main:app --port 8000
+uv sync --locked
+uv run uvicorn api.main:app --port 8000
 ```
 
 API 位於 `http://localhost:8000`；互動式 API 文件位於 `http://localhost:8000/docs`。靜態用戶端在 `web/`，可使用任一本機靜態檔案伺服器提供服務。
@@ -90,13 +90,15 @@ python -m analysis
 
 ## 測試與品質檢查
 
-以下指令可執行完整測試套件與覆蓋率報告：
+以下指令可執行完整測試套件（含覆蓋率）、`ruff` 風格檢查與 `mypy` 靜態型別檢查：
 
 ```bash
-python -m pytest --cov=scraper --cov=analysis --cov=api --cov-report=term-missing
+uv run ruff check .
+uv run mypy
+uv run pytest --cov=scraper --cov=analysis --cov=api --cov-report=term-missing
 ```
 
-儲存庫也包含在 Python 3.11 與 3.12 上執行的 GitHub Actions 檢查。
+儲存庫也包含 GitHub Actions 工作流程，自動於 Python 3.11 與 3.12 執行測試套件、覆蓋率、`ruff`、`mypy` 與 Docker 容器建置冒煙檢查。
 
 ## Docker
 

@@ -1,9 +1,10 @@
 """Versioned analysis and model artifact contracts."""
 
-import pytest
-import joblib
 import json
+
+import joblib
 import numpy as np
+import pytest
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler

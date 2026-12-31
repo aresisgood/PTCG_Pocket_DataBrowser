@@ -1,6 +1,9 @@
 """analysis.features 的單元測試(純函式,合成卡片索引)。"""
 from analysis.features import (
-    FEATURE_NAMES, build_card_index, deck_features, feature_vector,
+    FEATURE_NAMES,
+    build_card_index,
+    deck_features,
+    feature_vector,
 )
 
 CARD_INDEX = {

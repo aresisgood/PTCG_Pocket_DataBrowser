@@ -1,9 +1,10 @@
 """預測與 Meta 端點的整合測試(注入合成分析資料）。"""
 import pytest
 from fastapi.testclient import TestClient
+
 from analysis.runtime import AnalysisEngine, AnalysisSnapshot
-from api.analysis_provider import get_analysis_engine
 from api import analysis_provider
+from api.analysis_provider import get_analysis_engine
 from api.main import create_app
 
 ANALYSIS = {

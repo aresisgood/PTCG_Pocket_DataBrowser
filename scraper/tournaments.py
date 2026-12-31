@@ -8,13 +8,32 @@ fetch_* 包裝才實際打 API。
 """
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import requests
 
-from project_config import TOURNAMENTS_DIR, TOURNAMENT_DATASET_JSON as DATASET_JSON
+from project_config import TOURNAMENT_DATASET_JSON as DATASET_JSON
+from project_config import TOURNAMENTS_DIR
+
 from .fetch import fetch_json
+
+__all__ = [
+    "API_BASE",
+    "API_DELAY",
+    "DATASET_JSON",
+    "GAME",
+    "TOURNAMENTS_DIR",
+    "build_matches",
+    "collect",
+    "fetch_pairings",
+    "fetch_standings",
+    "fetch_tournaments",
+    "main",
+    "parse_pairings",
+    "parse_standings",
+    "select_tournaments",
+]
 
 API_BASE = "https://play.limitlesstcg.com/api"
 GAME = "POCKET"
@@ -42,9 +61,7 @@ def select_tournaments(
     def keep(t: dict[str, Any]) -> bool:
         if t.get("players", 0) < min_players:
             return False
-        if after and t.get("date", "")[:10] < after:
-            return False
-        return True
+        return not (after and t.get("date", "")[:10] < after)
 
     return [t for t in tournaments if keep(t)]
 

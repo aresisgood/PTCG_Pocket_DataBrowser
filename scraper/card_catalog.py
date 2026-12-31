@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 import requests
 
@@ -176,7 +177,7 @@ class _CatalogPaths:
     staging: Path
 
     @classmethod
-    def under(cls, directory: Path) -> "_CatalogPaths":
+    def under(cls, directory: Path) -> _CatalogPaths:
         return cls(
             catalog=directory / CATALOG_FILENAME,
             checkpoint=directory / CHECKPOINT_FILENAME,

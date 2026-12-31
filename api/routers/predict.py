@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import Any
 
 from fastapi import APIRouter, Depends
 
@@ -34,8 +35,8 @@ def meta(engine: AnalysisEngine = Depends(get_analysis_engine)):
     }
 
 
-def _prediction_response(result: Prediction) -> dict:
-    response = {
+def _prediction_response(result: Prediction) -> dict[str, Any]:
+    response: dict[str, Any] = {
         "archetype": asdict(result.archetype) if result.archetype else None,
         "similarity": result.similarity,
         "win_rate": result.win_rate,

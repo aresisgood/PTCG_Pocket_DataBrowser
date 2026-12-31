@@ -1,5 +1,0 @@
-# Testing and coverage.
--r requirements.txt
-pytest>=8,<10
-pytest-cov>=5
-httpx2>=2,<3

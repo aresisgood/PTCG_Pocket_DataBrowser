@@ -19,7 +19,6 @@ from .matchups import matchup_table
 from .model import archetype_features, train_model
 
 
-
 def load_card_index() -> dict[str, dict[str, Any]]:
     cards = json.loads((DATA_DIR / "cards.json").read_text(encoding="utf-8"))
     return build_card_index(cards)
@@ -55,9 +54,9 @@ def train_and_evaluate(dataset: dict[str, Any],
             continue
         y_true.append(1 if w == a else 0)
         ml_p.append(model.win_prob(feats[a], feats[b]))
-        p, seen = _baseline_prob(table, a, b)
+        p, is_seen = _baseline_prob(table, a, b)
         base_p.append(p)
-        seen_mask.append(seen)
+        seen_mask.append(is_seen)
 
     y = np.array(y_true)
     ml = np.array(ml_p)

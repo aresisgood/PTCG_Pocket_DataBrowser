@@ -6,20 +6,20 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
-from typing import Any, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
 from project_config import ANALYSIS_JSON
 
 from .matchups import matchup_table, meta_share, overall_win_rates
 from .runtime import ANALYSIS_SCHEMA_VERSION, AnalysisSnapshot
 
-
 Clock = Callable[[], datetime]
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 def build_analysis(dataset: dict[str, Any], *,
                    min_archetype_players: int = 5,

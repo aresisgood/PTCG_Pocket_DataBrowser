@@ -8,6 +8,16 @@
 
 from typing import TYPE_CHECKING, Any
 
+from .card_catalog import (
+    CardAttack,
+    CardDetail,
+    CardFilterOptions,
+    CardPrintRecord,
+    CardRecord,
+    CardSearchPage,
+    CardSearchQuery,
+    SetOption,
+)
 from .runtime import (
     AnalysisArtifactError,
     AnalysisEngine,
@@ -29,12 +39,20 @@ __all__ = [
     "AnalysisEngine",
     "AnalysisSnapshot",
     "ArchetypeIdentity",
+    "CardAttack",
+    "CardDetail",
+    "CardFilterOptions",
+    "CardPrintRecord",
+    "CardRecord",
+    "CardSearchPage",
+    "CardSearchQuery",
     "MatchupSummary",
     "MetaArchetype",
     "MetaSnapshot",
     "ModelArtifactError",
     "Prediction",
     "PredictionPolicy",
+    "SetOption",
     "build_analysis",
     "train_model",
 ]

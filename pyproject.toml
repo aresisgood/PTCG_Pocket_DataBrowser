@@ -21,6 +21,9 @@ dependencies = [
     "pandas>=2.2,<3",
     "pyarrow>=17",
     "pandera>=0.22,<1",
+    "duckdb>=1.1,<2",
+    "dbt-duckdb>=1.9,<2",
+    "streamlit>=1.41,<2",
 ]
 
 [dependency-groups]
@@ -38,7 +41,7 @@ dev = [
 py-modules = ["project_config"]
 
 [tool.setuptools.packages.find]
-include = ["scraper*", "analysis*", "api*"]
+include = ["scraper*", "analysis*", "api*", "app*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -55,7 +58,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 extend-immutable-calls = ["fastapi.Depends"]
 
 [tool.mypy]
-files = ["project_config.py", "scraper", "analysis", "api"]
+files = ["project_config.py", "scraper", "analysis", "api", "app"]
 warn_unused_ignores = true
 warn_redundant_casts = true
 check_untyped_defs = true

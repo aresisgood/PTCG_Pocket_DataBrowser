@@ -25,6 +25,13 @@ data/collect.log
 # 賽事原始中繼資料（大檔;analysis.json 才是服務用成品）
 data/tournaments/
 data/bronze/
+data/gold/
+
+# dbt build artifacts
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml
 
 # 牌組實驗室的本機資料庫(使用者自己的牌組)
 data/decks.db

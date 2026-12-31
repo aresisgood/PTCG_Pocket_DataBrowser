@@ -1,0 +1,10 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: "Validated Bronze layer Parquet datasets produced by the ingestion pipeline."
+    tables:
+      - name: cards
+        description: "Raw Bronze Card Print records from Limitless TCG."
+        meta:
+          external_location: "read_parquet('{{ env_var(\"PTCG_BRONZE_CARDS_PARQUET\", \"data/bronze/cards.parquet\") }}')"

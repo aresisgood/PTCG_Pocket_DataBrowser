@@ -2,16 +2,31 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from pathlib import Path
+from typing import Any, Literal, TypeVar
 
+import duckdb
+
+from .card_catalog import (
+    CardDetail,
+    CardFilterOptions,
+    CardSearchPage,
+    CardSearchQuery,
+    card_filter_options_duckdb,
+    get_card_detail_duckdb,
+    search_cards_duckdb,
+    validate_gold_card_tables,
+)
 from .classify import classify_deck
 from .features import deck_card_identity
 from .predict import predict_win_rate
 
 Confidence = Literal["high", "medium", "low", "unknown"]
 ANALYSIS_SCHEMA_VERSION = 1
+_T = TypeVar("_T")
 
 
 class AnalysisArtifactError(RuntimeError):
@@ -206,26 +221,92 @@ class MetaSnapshot:
 
 
 class AnalysisEngine:
-    """Compose classification, table prediction, optional ML, and policy."""
+    """Compose Gold DuckDB queries, classification, table prediction, optional ML, and policy."""
 
     def __init__(
         self,
-        snapshot: AnalysisSnapshot,
+        snapshot: AnalysisSnapshot | None = None,
         *,
         card_index: dict[str, dict[str, Any]] | None = None,
         predictor: Any = None,
         policy: PredictionPolicy | None = None,
+        duckdb_path: Path | str | None = None,
     ) -> None:
         self._snapshot = snapshot
         self._card_index = card_index or {}
         self._predictor = predictor
         self._policy = policy or PredictionPolicy()
+        self._duckdb_path: Path | None = None
+        if duckdb_path is not None:
+            resolved = Path(duckdb_path)
+            try:
+                validate_gold_card_tables(resolved)
+            except (OSError, ValueError, duckdb.Error) as exc:
+                raise AnalysisArtifactError(
+                    f"invalid Gold DuckDB artifact {resolved}: {exc}"
+                ) from exc
+            self._duckdb_path = resolved
+
+    @classmethod
+    def from_duckdb(
+        cls,
+        duckdb_path: Path | str,
+        *,
+        snapshot: AnalysisSnapshot | None = None,
+        card_index: dict[str, dict[str, Any]] | None = None,
+        predictor: Any = None,
+        policy: PredictionPolicy | None = None,
+    ) -> AnalysisEngine:
+        return cls(
+            snapshot,
+            card_index=card_index,
+            predictor=predictor,
+            policy=policy,
+            duckdb_path=duckdb_path,
+        )
+
+    def _require_snapshot(self) -> AnalysisSnapshot:
+        if self._snapshot is None:
+            raise AnalysisArtifactError("analysis snapshot is not configured")
+        return self._snapshot
+
+    def _require_duckdb(self) -> Path:
+        if self._duckdb_path is None:
+            raise AnalysisArtifactError("Gold DuckDB path is not configured")
+        return self._duckdb_path
+
+    def _run_duckdb_query(self, label: str, fn: Callable[[Path], _T]) -> _T:
+        db_path = self._require_duckdb()
+        try:
+            return fn(db_path)
+        except (OSError, duckdb.Error) as exc:
+            raise AnalysisArtifactError(f"{label} query failed: {exc}") from exc
+
+    def search_cards(self, query: CardSearchQuery | None = None) -> CardSearchPage:
+        effective = query or CardSearchQuery()
+        return self._run_duckdb_query(
+            "card catalog",
+            lambda db_path: search_cards_duckdb(db_path, effective),
+        )
+
+    def get_card_detail(self, card_id: str) -> CardDetail | None:
+        return self._run_duckdb_query(
+            "card detail",
+            lambda db_path: get_card_detail_duckdb(db_path, card_id),
+        )
+
+    def card_filter_options(self) -> CardFilterOptions:
+        return self._run_duckdb_query(
+            "card filter options",
+            card_filter_options_duckdb,
+        )
 
     def predict(self, deck: dict[str, Any] | list[dict[str, Any]]) -> Prediction:
+        snapshot = self._require_snapshot()
         decklist = self._normalize_decklist(deck)
         references = {
             deck_id: row.decklist
-            for deck_id, row in self._snapshot.archetypes.items()
+            for deck_id, row in snapshot.archetypes.items()
             if row.decklist
         }
         archetype_id, similarity = classify_deck(decklist, references)
@@ -248,11 +329,11 @@ class AnalysisEngine:
                 opponent: {"wins": cell.wins, "games": cell.games}
                 for opponent, cell in opponents.items()
             }
-            for deck_id, opponents in self._snapshot.matchups.items()
+            for deck_id, opponents in snapshot.matchups.items()
         }
         shares = {
             deck_id: row.share
-            for deck_id, row in self._snapshot.archetypes.items()
+            for deck_id, row in snapshot.archetypes.items()
         }
         result = predict_win_rate(
             archetype_id,
@@ -262,7 +343,7 @@ class AnalysisEngine:
         )
         return Prediction(
             archetype=ArchetypeIdentity(
-                archetype_id, self._snapshot.archetypes[archetype_id].name
+                archetype_id, snapshot.archetypes[archetype_id].name
             ),
             similarity=round(similarity, 3),
             win_rate=result["win_rate"],
@@ -275,8 +356,9 @@ class AnalysisEngine:
         )
 
     def meta(self) -> MetaSnapshot:
+        snapshot = self._require_snapshot()
         rows = []
-        for deck_id, archetype in self._snapshot.archetypes.items():
+        for deck_id, archetype in snapshot.archetypes.items():
             rows.append(
                 MetaArchetype(
                     id=deck_id,
@@ -289,16 +371,17 @@ class AnalysisEngine:
             )
         rows.sort(key=lambda row: row.share, reverse=True)
         return MetaSnapshot(
-            generated_at=self._snapshot.generated_at,
-            source=self._snapshot.source,
+            generated_at=snapshot.generated_at,
+            source=snapshot.source,
             archetypes=tuple(rows),
         )
 
     def _matchup_rows(self, rows: list[dict[str, Any]]) -> tuple[MatchupSummary, ...]:
+        snapshot = self._require_snapshot()
         return tuple(
             MatchupSummary(
                 opponent=row["opponent"],
-                name=self._snapshot.archetypes.get(
+                name=snapshot.archetypes.get(
                     row["opponent"],
                     ArchetypeRecord(row["opponent"], 0, 0.0, None, {}),
                 ).name,
@@ -319,7 +402,7 @@ class AnalysisEngine:
         return "low"
 
     def _ml_win_rate(self, decklist: dict[str, Any]) -> float | None:
-        if self._predictor is None or not self._card_index:
+        if self._predictor is None or not self._card_index or self._snapshot is None:
             return None
         shares = {
             deck_id: row.share

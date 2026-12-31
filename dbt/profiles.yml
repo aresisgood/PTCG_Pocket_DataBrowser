@@ -1,0 +1,7 @@
+ptcg_pocket:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('PTCG_DUCKDB_PATH', 'data/gold/analytics.duckdb') }}"
+      threads: 4

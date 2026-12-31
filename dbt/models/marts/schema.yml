@@ -1,0 +1,97 @@
+version: 2
+
+models:
+  - name: dim_format_era
+    description: "Non-overlapping competitive Format Era intervals derived from official set release dates."
+    columns:
+      - name: format_era_id
+        data_tests:
+          - unique
+          - not_null
+      - name: era_name
+        data_tests:
+          - not_null
+      - name: era_order
+        data_tests:
+          - unique
+          - not_null
+      - name: era_start_date
+        data_tests:
+          - unique
+          - not_null
+      - name: is_current_era
+        data_tests:
+          - not_null
+
+  - name: dim_card
+    description: "Deduplicated functional Card dimension grouped by rules-equivalent attributes."
+    columns:
+      - name: card_id
+        data_tests:
+          - unique
+          - not_null
+      - name: card_name
+        data_tests:
+          - not_null
+      - name: card_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["pokemon", "trainer"]
+      - name: is_basic_pokemon
+        data_tests:
+          - not_null
+      - name: is_ex
+        data_tests:
+          - not_null
+      - name: print_count
+        data_tests:
+          - not_null
+      - name: canonical_print_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_card_print')
+                field: print_id
+
+  - name: dim_card_print
+    description: "Physical Card Print dimension mapped many-to-one to functional Card and Format Era."
+    columns:
+      - name: print_id
+        data_tests:
+          - unique
+          - not_null
+      - name: card_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_card')
+                field: card_id
+      - name: card_name
+        data_tests:
+          - not_null
+      - name: url
+        data_tests:
+          - unique
+          - not_null
+      - name: set_id
+        data_tests:
+          - not_null
+      - name: number
+        data_tests:
+          - not_null
+      - name: format_era_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_format_era')
+                field: format_era_id
+              config:
+                where: "format_era_id is not null"
+      - name: is_canonical_print
+        data_tests:
+          - not_null

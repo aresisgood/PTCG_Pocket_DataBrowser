@@ -48,6 +48,7 @@ jobs:
           --cov=scraper
           --cov=analysis
           --cov=api
+          --cov=app
           --cov-report=term-missing
 
   docker-smoke:

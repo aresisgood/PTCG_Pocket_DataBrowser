@@ -8,7 +8,7 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +53,15 @@ def _validate_positive_int(value: Any, *, field_name: str) -> int:
     if type(value) is not int or value < 1:
         raise ReleaseArtifactError(f"{field_name} must be a positive integer")
     return value
+
+
+def format_timestamp_tw(iso_timestamp: str) -> str:
+    """Format an ISO-8601 timestamp into Taiwan YYYY/MM/DD HH:MM UTC display text."""
+    dt = datetime.fromisoformat(iso_timestamp)
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(UTC)
+        return dt.strftime("%Y/%m/%d %H:%M UTC")
+    return dt.strftime("%Y/%m/%d %H:%M")
 
 
 def validate_safe_token(value: Any, *, field_name: str = "filename") -> str:

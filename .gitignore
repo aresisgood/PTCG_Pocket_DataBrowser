@@ -14,15 +14,19 @@ build/
 dist/
 *.egg-info/
 
-# 爬蟲工作檔（保留權威的 data/cards.json 與 data/analysis.json）
+# 資料產物與爬蟲工作檔（大型資料改由 GitHub Releases 發佈，不進 Git 主分支；ADR-0003）
+data/cards.json
 data/cards.checkpoint.json
 data/cards.fresh.checkpoint.json
+data/analysis.json
+data/model.joblib
 data/*.tmp
 data/failed_urls.json
 data/scrape_full.log
 data/collect.log
-
-# 賽事原始中繼資料（大檔;analysis.json 才是服務用成品）
+data/*.db
+data/*.duckdb
+data/*.parquet
 data/tournaments/
 data/bronze/
 data/gold/
@@ -36,8 +40,8 @@ dbt/logs/
 dbt/dbt_packages/
 dbt/.user.yml
 
-# 牌組實驗室的本機資料庫(使用者自己的牌組)
-data/decks.db
+# Dagster local home
+.dagster/
 
 # 本地 AI／代理工具設定與工作文件，不進版本控制
 .claude/

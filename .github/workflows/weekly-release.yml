@@ -1,0 +1,158 @@
+name: weekly-release
+
+on:
+  schedule:
+    # Every Monday 02:00 UTC (10:00 Asia/Taipei)
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      lookback_days:
+        description: "Days to look back for tournament ingestion (90 for initial 3-month backfill)"
+        required: false
+        default: "90"
+        type: string
+      release_version:
+        description: "Optional Release tag override (defaults to data-vYYYYMMDD)"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Run full Fail-Closed Dagster pipeline without publishing Release or syncing HF Spaces"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weekly-release
+  cancel-in-progress: false
+
+jobs:
+  pipeline-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: ".python-version"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Restore incremental Bronze Parquet cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/bronze
+            data/cards.json
+            data/cards.checkpoint.json
+          key: bronze-parquet-${{ github.run_id }}
+          restore-keys: |
+            bronze-parquet-
+
+      - name: Resolve and validate workflow inputs
+        id: config
+        shell: bash
+        env:
+          INPUT_RELEASE_VERSION: ${{ inputs.release_version }}
+          INPUT_LOOKBACK_DAYS: ${{ inputs.lookback_days }}
+        run: |
+          set -euo pipefail
+          lookback="${INPUT_LOOKBACK_DAYS:-90}"
+          if ! [[ "$lookback" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid lookback_days: $lookback" >&2
+            exit 1
+          fi
+          tag="${INPUT_RELEASE_VERSION:-}"
+          if [ -z "$tag" ]; then
+            tag="data-v$(date -u +%Y%m%d)"
+          fi
+          if ! [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Invalid release_version tag: $tag" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "lookback_days=$lookback" >> "$GITHUB_OUTPUT"
+
+      - name: Run Fail-Closed Dagster pipeline (Bronze -> Pandera -> dbt build -> LightGBM -> Release Gate)
+        env:
+          LOOKBACK_DAYS: ${{ steps.config.outputs.lookback_days }}
+          RELEASE_VERSION: ${{ steps.config.outputs.tag }}
+        run: >-
+          uv run --locked python -m orchestration
+          --release-version "$RELEASE_VERSION"
+          --lookback-days "$LOOKBACK_DAYS"
+
+      - name: Verify Release bundle Fail-Closed and render Release notes
+        run: |
+          set -euo pipefail
+          uv run --locked python -c "
+          from pathlib import Path
+          from analysis import verify_release_bundle
+          manifest = verify_release_bundle(Path('data/release'), require_model=True)
+          print('Verified release:', manifest.release_version)
+          "
+          uv run --locked python -m orchestration.release_notes \
+            --release-dir data/release \
+            --output data/release/release_notes.md
+
+      - name: Publish verified GitHub Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.config.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_VERSION" \
+            data/release/analytics.duckdb \
+            data/release/model.joblib \
+            data/release/manifest.json \
+            --title "PTCG Pocket Meta Data $RELEASE_VERSION" \
+            --notes-file data/release/release_notes.md
+
+      - name: Sync & trigger Hugging Face Spaces Docker deployment
+        if: ${{ !inputs.dry_run }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ vars.HF_SPACE_ID }}
+          RELEASE_VERSION: ${{ steps.config.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE_ID" ]; then
+            echo "Skipping Hugging Face Spaces sync: configure repository secret HF_TOKEN and variable HF_SPACE_ID to enable automatic Space deployment."
+            exit 0
+          fi
+          if ! [[ "$HF_SPACE_ID" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "Invalid HF_SPACE_ID format (expected owner/space): $HF_SPACE_ID" >&2
+            exit 1
+          fi
+
+          stage_dir="$(mktemp -d)"
+          trap 'rm -rf "$stage_dir"' EXIT
+
+          # Export only clean tracked runtime sources (excludes __pycache__, *.pyc, dbt/target)
+          git archive HEAD -- \
+            Dockerfile pyproject.toml uv.lock .dockerignore project_config.py \
+            analysis app scraper orchestration dbt \
+            | tar -x -C "$stage_dir"
+          cp deploy/huggingface/README.md "$stage_dir/README.md"
+          printf '%s\n' "$RELEASE_VERSION" > "$stage_dir/.hf_release_version"
+
+          cd "$stage_dir"
+          git init -b main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "deploy: sync Streamlit container for $RELEASE_VERSION"
+
+          auth_header="$(printf 'hf_user:%s' "$HF_TOKEN" | base64 -w0)"
+          git -c "http.https://huggingface.co/.extraheader=AUTHORIZATION: Basic $auth_header" \
+            push --force "https://huggingface.co/spaces/${HF_SPACE_ID}.git" main:main

@@ -1,9 +1,8 @@
-"""勝率分析套件。
+"""PTCG Pocket meta analytics, calibrated statistics, and matchup modeling package.
 
-模組:
-    matchups - 由對戰紀錄計算原型對戰矩陣、整體勝率、Meta 佔比
-    classify - 牌組 → 最近的已知原型（卡片重疊度）
-    predict  - 綜合對戰表 + Meta 佔比 → 預估勝率 + 信心度
+Runtime queries are unified behind ``AnalysisEngine`` backed by verified Gold DuckDB
+and optional symmetric LightGBM artifacts. Offline model training APIs are exposed
+lazily so importing ``analysis`` never eagerly pulls ML dependencies.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -91,6 +90,7 @@ from .release_manifest import (
     ReleaseModelSummary,
     compute_file_sha256,
     describe_artifact_file,
+    format_timestamp_tw,
     load_release_manifest,
     verify_artifact_file,
     verify_release_bundle,
@@ -99,33 +99,23 @@ from .release_manifest import (
 from .runtime import (
     AnalysisArtifactError,
     AnalysisEngine,
-    AnalysisSnapshot,
-    ArchetypeIdentity,
-    MatchupSummary,
-    MetaArchetype,
-    MetaSnapshot,
-    Prediction,
     PredictionPolicy,
 )
 
 if TYPE_CHECKING:
-    from .build import build_analysis
     from .matchup_model import (
         SymmetricLightGBMModel,
         evaluate_time_split_benchmark,
         time_based_split,
         train_and_save_from_duckdb,
     )
-    from .model import train_model
 
 __all__ = [
     "AnalysisArtifactError",
     "AnalysisEngine",
-    "AnalysisSnapshot",
     "ArchetypeDeepDiveOptions",
     "ArchetypeDetail",
     "ArchetypeDetailQuery",
-    "ArchetypeIdentity",
     "ArchetypeMatchCandidate",
     "ArchetypeOption",
     "ArtifactFileInfo",
@@ -162,13 +152,10 @@ __all__ = [
     "MatchupMatrixCell",
     "MatchupMatrixQuery",
     "MatchupModelMetadata",
-    "MatchupSummary",
-    "MetaArchetype",
     "MetaArchetypeStats",
     "MetaFilterOptions",
     "MetaOverview",
     "MetaQuery",
-    "MetaSnapshot",
     "MetaTrendPoint",
     "MetaTrends",
     "MlMetaPrediction",
@@ -176,7 +163,6 @@ __all__ = [
     "ModelTrainingPeriod",
     "NormalizedDeckCard",
     "ParsedDecklist",
-    "Prediction",
     "PredictionPolicy",
     "RELEASE_MANIFEST_VERSION",
     "REQUIRED_DECK_SIZE",
@@ -189,7 +175,6 @@ __all__ = [
     "SymmetricLightGBMModel",
     "TimeSplitBenchmarkReport",
     "TournamentTierFilter",
-    "build_analysis",
     "compute_file_sha256",
     "decode_deck_share_param",
     "describe_artifact_file",
@@ -197,11 +182,11 @@ __all__ = [
     "encode_deck_share_param",
     "evaluate_time_split_benchmark",
     "format_decklist_text",
+    "format_timestamp_tw",
     "load_release_manifest",
     "parse_decklist_text",
     "time_based_split",
     "train_and_save_from_duckdb",
-    "train_model",
     "verify_artifact_file",
     "verify_release_bundle",
     "wilson_ci_95",
@@ -210,13 +195,7 @@ __all__ = [
 
 
 def __getattr__(name: str) -> Any:
-    """Lazily expose offline builder/trainer APIs without loading ML libraries."""
-    if name == "build_analysis":
-        from .build import build_analysis
-        return build_analysis
-    if name == "train_model":
-        from .model import train_model
-        return train_model
+    """Lazily expose offline ML trainer/evaluator APIs without loading ML libraries."""
     if name in {
         "SymmetricLightGBMModel",
         "evaluate_time_split_benchmark",

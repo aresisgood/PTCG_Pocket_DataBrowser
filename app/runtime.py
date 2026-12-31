@@ -8,7 +8,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from analysis import AnalysisEngine, ReleaseArtifactError, ReleaseManifest
+from analysis import AnalysisEngine, ReleaseArtifactError, ReleaseManifest, format_timestamp_tw
 from app.release_loader import (
     DUCKDB_ENV_VAR,
     MODEL_ENV_VAR,
@@ -81,15 +81,6 @@ def load_engine(*, include_model: bool = False) -> AnalysisEngine:
         else None
     )
     return _cached_engine(str(resolved.duckdb_path), model_path)
-
-
-def format_timestamp_tw(iso_timestamp: str) -> str:
-    """Format an ISO-8601 timestamp into Taiwan YYYY/MM/DD HH:MM UTC display text."""
-    dt = datetime.fromisoformat(iso_timestamp)
-    if dt.tzinfo is not None:
-        dt = dt.astimezone(UTC)
-        return dt.strftime("%Y/%m/%d %H:%M UTC")
-    return dt.strftime("%Y/%m/%d %H:%M")
 
 
 def format_date_span_tw(manifest: ReleaseManifest) -> str:

@@ -20,7 +20,19 @@ from typing import Any
 
 import duckdb
 
-from .features import ELEMENTS
+ELEMENTS: tuple[str, ...] = (
+    "Grass",
+    "Fire",
+    "Water",
+    "Lightning",
+    "Psychic",
+    "Fighting",
+    "Darkness",
+    "Metal",
+    "Dragon",
+    "Fairy",
+    "Colorless",
+)
 
 _ELEMENT_SET = frozenset(ELEMENTS)
 _DAMAGE_NUM_RE = re.compile(r"(\d+)")

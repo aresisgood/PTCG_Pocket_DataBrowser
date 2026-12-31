@@ -13,8 +13,7 @@ htmlcov
 .worktrees
 tests
 docs
-data/*.db
-data/*.log
-data/*.checkpoint.json
-data/failed_urls.json
-data/tournaments
+dbt/target
+dbt/logs
+dbt/dbt_packages
+data

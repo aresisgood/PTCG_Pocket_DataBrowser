@@ -5,25 +5,116 @@ on:
   pull_request:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: ".python-version"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Run ruff check
+        run: uv run --locked ruff check .
+
   pytest:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
 
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
       - name: Install dependencies
-        run: python -m pip install -r requirements-dev.txt
-      - name: Run tests with coverage
+        run: uv sync --locked
+      - name: Run static type checking
+        run: uv run --locked mypy
+      - name: Run full test suite (unit, dbt, Dagster, ML, Streamlit AppTest)
         run: >-
-          python -m pytest
+          uv run --locked pytest
           --cov=scraper
           --cov=analysis
-          --cov=api
+          --cov=app
+          --cov=orchestration
           --cov-report=term-missing
+
+  dbt-and-docker-smoke:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: ".python-version"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Build verified synthetic Release bundle (Dagster + Pandera + dbt build + LightGBM)
+        run: >-
+          uv run --locked python -m orchestration.synthetic_smoke
+          --output-dir .ci_smoke_release
+          --release-version ci-smoke-v1
+      - name: Build Streamlit container image
+        run: docker build -t ptcg-pocket-databrowser:ci .
+      - name: Verify container startup, health check, UID 1000, and Release bundle loading
+        run: |
+          set -euo pipefail
+          cleanup() {
+            local code=$?
+            if [ "$code" -ne 0 ]; then
+              docker logs ptcg-ci-smoke || true
+            fi
+            docker rm -f ptcg-ci-smoke >/dev/null 2>&1 || true
+            rm -rf .ci_smoke_release
+          }
+          trap cleanup EXIT
+
+          docker run -d --name ptcg-ci-smoke \
+            --health-interval=2s \
+            --health-start-period=3s \
+            -v "$PWD/.ci_smoke_release:/app/smoke_release:ro" \
+            -e PTCG_RELEASE_DIR=/app/smoke_release \
+            -p 7860:7860 \
+            ptcg-pocket-databrowser:ci
+
+          status=""
+          for _ in $(seq 1 45); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' ptcg-ci-smoke)"
+            if [ "$status" = "healthy" ]; then
+              break
+            fi
+            sleep 1
+          done
+
+          [ "$status" = "healthy" ]
+          curl -fsS http://127.0.0.1:7860/_stcore/health | grep -qx 'ok'
+
+          docker exec ptcg-ci-smoke python -c "
+          import os
+          from analysis import AnalysisEngine
+          from app.release_loader import resolve_release_artifacts
+
+          assert os.getuid() == 1000, f'expected UID 1000, got {os.getuid()}'
+          resolved = resolve_release_artifacts(require_model=True)
+          assert resolved.manifest is not None
+          assert resolved.manifest.release_version == 'ci-smoke-v1'
+          engine = AnalysisEngine.from_duckdb(resolved.duckdb_path, model_path=resolved.model_path)
+          overview = engine.meta_overview()
+          assert overview.eligible_tournaments >= 2
+          print('Container smoke verified:', resolved.manifest.release_version)
+          "

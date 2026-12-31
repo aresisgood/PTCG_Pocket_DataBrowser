@@ -1,0 +1,621 @@
+version: 2
+
+models:
+  - name: dim_format_era
+    description: "Non-overlapping competitive Format Era intervals derived from official set release dates."
+    columns:
+      - name: format_era_id
+        data_tests:
+          - unique
+          - not_null
+      - name: era_name
+        data_tests:
+          - not_null
+      - name: era_order
+        data_tests:
+          - unique
+          - not_null
+      - name: era_start_date
+        data_tests:
+          - unique
+          - not_null
+      - name: is_current_era
+        data_tests:
+          - not_null
+
+  - name: dim_card
+    description: "Deduplicated functional Card dimension grouped by rules-equivalent attributes."
+    columns:
+      - name: card_id
+        data_tests:
+          - unique
+          - not_null
+      - name: card_name
+        data_tests:
+          - not_null
+      - name: card_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["pokemon", "trainer"]
+      - name: is_basic_pokemon
+        data_tests:
+          - not_null
+      - name: is_ex
+        data_tests:
+          - not_null
+      - name: print_count
+        data_tests:
+          - not_null
+      - name: canonical_print_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_card_print')
+                field: print_id
+
+  - name: dim_card_print
+    description: "Physical Card Print dimension mapped many-to-one to functional Card and Format Era."
+    columns:
+      - name: print_id
+        data_tests:
+          - unique
+          - not_null
+      - name: card_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_card')
+                field: card_id
+      - name: card_name
+        data_tests:
+          - not_null
+      - name: url
+        data_tests:
+          - unique
+          - not_null
+      - name: set_id
+        data_tests:
+          - not_null
+      - name: number
+        data_tests:
+          - not_null
+      - name: format_era_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_format_era')
+                field: format_era_id
+              config:
+                where: "format_era_id is not null"
+      - name: is_canonical_print
+        data_tests:
+          - not_null
+
+  - name: dim_tournament
+    description: "Standard-format Tournament dimension with tier classification, eligibility, and Format Era assignment (excludes CUSTOM and non-standard formats)."
+    columns:
+      - name: tournament_id
+        data_tests:
+          - unique
+          - not_null
+      - name: tournament_name
+        data_tests:
+          - not_null
+      - name: game
+        data_tests:
+          - not_null
+      - name: tournament_date
+        data_tests:
+          - not_null
+      - name: tournament_week
+        data_tests:
+          - not_null
+      - name: format
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["STANDARD"]
+      - name: players
+        data_tests:
+          - not_null
+      - name: tournament_tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Small", "Standard", "Major"]
+      - name: is_eligible
+        data_tests:
+          - not_null
+      - name: format_era_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_format_era')
+                field: format_era_id
+              config:
+                where: "format_era_id is not null"
+      - name: has_swiss
+        data_tests:
+          - not_null
+      - name: has_top_cut
+        data_tests:
+          - not_null
+
+  - name: fct_entries
+    description: "Tournament Entry fact table for standard-format tournaments with Archetype and Top Cut indicators."
+    columns:
+      - name: entry_id
+        data_tests:
+          - unique
+          - not_null
+      - name: tournament_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_tournament')
+                field: tournament_id
+      - name: player_id
+        data_tests:
+          - not_null
+      - name: tournament_date
+        data_tests:
+          - not_null
+      - name: tournament_week
+        data_tests:
+          - not_null
+      - name: format_era_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_format_era')
+                field: format_era_id
+              config:
+                where: "format_era_id is not null"
+      - name: tournament_tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Small", "Standard", "Major"]
+      - name: is_eligible
+        data_tests:
+          - not_null
+      - name: archetype_id
+        data_tests:
+          - not_null
+      - name: archetype_name
+        data_tests:
+          - not_null
+      - name: is_unclassified
+        data_tests:
+          - not_null
+      - name: made_top_cut
+        data_tests:
+          - not_null
+      - name: has_decklist
+        data_tests:
+          - not_null
+      - name: decklist_card_count
+        data_tests:
+          - not_null
+      - name: is_multi_deck
+        data_tests:
+          - not_null
+
+  - name: fct_entry_cards
+    description: "Submitted Decklist fact table aligned to functional Card granularity (dim_card)."
+    columns:
+      - name: entry_card_id
+        data_tests:
+          - unique
+          - not_null
+      - name: entry_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_entries')
+                field: entry_id
+      - name: tournament_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_tournament')
+                field: tournament_id
+      - name: card_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_card')
+                field: card_id
+              config:
+                where: "card_id is not null"
+      - name: card_name
+        data_tests:
+          - not_null
+      - name: card_category
+        data_tests:
+          - not_null
+      - name: card_count
+        data_tests:
+          - not_null
+      - name: is_catalog_matched
+        data_tests:
+          - not_null
+
+  - name: fct_matches
+    description: "Bidirectional Match fact table excluding byes, unplayed matches, and non-standard tournaments."
+    columns:
+      - name: match_perspective_id
+        data_tests:
+          - unique
+          - not_null
+      - name: match_id
+        data_tests:
+          - not_null
+      - name: perspective
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["p1", "p2"]
+      - name: tournament_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_tournament')
+                field: tournament_id
+      - name: entry_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_entries')
+                field: entry_id
+      - name: opponent_entry_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_entries')
+                field: entry_id
+      - name: format_era_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_format_era')
+                field: format_era_id
+              config:
+                where: "format_era_id is not null"
+      - name: phase
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["swiss", "top_cut", "unknown"]
+      - name: result_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["win", "draw"]
+      - name: outcome
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["win", "loss", "draw"]
+      - name: is_win
+        data_tests:
+          - not_null
+      - name: is_loss
+        data_tests:
+          - not_null
+      - name: is_draw
+        data_tests:
+          - not_null
+      - name: is_mirror
+        data_tests:
+          - not_null
+
+  - name: mart_meta_summary
+    description: "Eligible Tournament (Standard & Major) daily/weekly Archetype summary with Non-Mirror Win Rate, Draw Rate, Top Cut rate, and phase breakdowns."
+    columns:
+      - name: meta_summary_id
+        data_tests:
+          - unique
+          - not_null
+      - name: format_era_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_format_era')
+                field: format_era_id
+              config:
+                where: "format_era_id is not null"
+      - name: tournament_tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Standard", "Major"]
+      - name: tournament_date
+        data_tests:
+          - not_null
+      - name: tournament_week
+        data_tests:
+          - not_null
+      - name: archetype_id
+        data_tests:
+          - not_null
+      - name: archetype_name
+        data_tests:
+          - not_null
+      - name: entries
+        data_tests:
+          - not_null
+      - name: swiss_entries
+        data_tests:
+          - not_null
+      - name: top_cut_field_entries
+        data_tests:
+          - not_null
+      - name: slice_total_entries
+        data_tests:
+          - not_null
+      - name: meta_share
+        data_tests:
+          - not_null
+      - name: top_cut_entries
+        data_tests:
+          - not_null
+      - name: total_matches
+        data_tests:
+          - not_null
+      - name: mirror_matches
+        data_tests:
+          - not_null
+      - name: draws
+        data_tests:
+          - not_null
+      - name: non_mirror_wins
+        data_tests:
+          - not_null
+      - name: non_mirror_losses
+        data_tests:
+          - not_null
+      - name: non_mirror_decisive_matches
+        data_tests:
+          - not_null
+
+  - name: mart_archetype_consensus
+    description: "Consensus Decklist aggregated across all Eligible Tournament single-deck Submitted Decklists per Format Era and Archetype at functional Card granularity."
+    columns:
+      - name: archetype_consensus_id
+        data_tests:
+          - unique
+          - not_null
+      - name: format_era_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_format_era')
+                field: format_era_id
+      - name: archetype_id
+        data_tests:
+          - not_null
+      - name: archetype_name
+        data_tests:
+          - not_null
+      - name: card_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_card')
+                field: card_id
+      - name: card_name
+        data_tests:
+          - not_null
+      - name: card_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["pokemon", "trainer"]
+      - name: canonical_print_id
+        data_tests:
+          - not_null
+      - name: archetype_entries
+        data_tests:
+          - not_null
+      - name: entries_with_card
+        data_tests:
+          - not_null
+      - name: total_copies
+        data_tests:
+          - not_null
+      - name: adoption_rate
+        data_tests:
+          - not_null
+      - name: avg_copies_when_included
+        data_tests:
+          - not_null
+      - name: avg_copies_overall
+        data_tests:
+          - not_null
+      - name: card_role
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["core", "flex", "tech"]
+
+  - name: mart_card_lift
+    description: "Tech Card Win-Rate Lift and Top Cut Rate Lift with dual-group sample sizes, Wilson 95% CIs, Newcombe-Wilson difference CIs, and Empirical Bayes calibration."
+    columns:
+      - name: card_lift_id
+        data_tests:
+          - unique
+          - not_null
+      - name: format_era_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_format_era')
+                field: format_era_id
+      - name: archetype_id
+        data_tests:
+          - not_null
+      - name: archetype_name
+        data_tests:
+          - not_null
+      - name: card_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_card')
+                field: card_id
+      - name: card_name
+        data_tests:
+          - not_null
+      - name: card_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["pokemon", "trainer"]
+      - name: canonical_print_id
+        data_tests:
+          - not_null
+      - name: archetype_entries
+        data_tests:
+          - not_null
+      - name: adoption_rate
+        data_tests:
+          - not_null
+      - name: avg_copies_when_included
+        data_tests:
+          - not_null
+      - name: with_entries
+        data_tests:
+          - not_null
+      - name: without_entries
+        data_tests:
+          - not_null
+      - name: with_non_mirror_wins
+        data_tests:
+          - not_null
+      - name: with_non_mirror_losses
+        data_tests:
+          - not_null
+      - name: with_non_mirror_decisive_matches
+        data_tests:
+          - not_null
+      - name: without_non_mirror_wins
+        data_tests:
+          - not_null
+      - name: without_non_mirror_losses
+        data_tests:
+          - not_null
+      - name: without_non_mirror_decisive_matches
+        data_tests:
+          - not_null
+      - name: is_win_rate_lift_significant
+        data_tests:
+          - not_null
+      - name: with_top_cut_field_entries
+        data_tests:
+          - not_null
+      - name: with_top_cut_entries
+        data_tests:
+          - not_null
+      - name: without_top_cut_field_entries
+        data_tests:
+          - not_null
+      - name: without_top_cut_entries
+        data_tests:
+          - not_null
+      - name: is_top_cut_lift_significant
+        data_tests:
+          - not_null
+
+  - name: mart_matchups
+    description: "Bidirectional Eligible Tournament Archetype matchup matrix with Empirical Bayes calibration, Wilson 95% CI, and explicit 50% Mirror Match diagonals."
+    columns:
+      - name: matchup_id
+        data_tests:
+          - unique
+          - not_null
+      - name: format_era_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_format_era')
+                field: format_era_id
+              config:
+                where: "format_era_id is not null"
+      - name: tournament_tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Standard", "Major"]
+      - name: archetype_id
+        data_tests:
+          - not_null
+      - name: archetype_name
+        data_tests:
+          - not_null
+      - name: opponent_archetype_id
+        data_tests:
+          - not_null
+      - name: opponent_archetype_name
+        data_tests:
+          - not_null
+      - name: is_mirror
+        data_tests:
+          - not_null
+      - name: wins
+        data_tests:
+          - not_null
+      - name: losses
+        data_tests:
+          - not_null
+      - name: draws
+        data_tests:
+          - not_null
+      - name: decisive_matches
+        data_tests:
+          - not_null
+      - name: mirror_matches
+        data_tests:
+          - not_null
+      - name: total_matches
+        data_tests:
+          - not_null
+      - name: prior_strength
+        data_tests:
+          - not_null
+      - name: calibrated_win_rate
+        data_tests:
+          - not_null
+      - name: ci_lower
+        data_tests:
+          - not_null
+      - name: ci_upper
+        data_tests:
+          - not_null

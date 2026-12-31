@@ -152,5 +152,5 @@ REQUIRED_KEYS = {
 
 def test_all_keys_present(bulbasaur, gardevoir, koga):
     for card in (bulbasaur, gardevoir, koga):
-        assert REQUIRED_KEYS <= set(card), REQUIRED_KEYS - set(card)
+        assert set(card) >= REQUIRED_KEYS, REQUIRED_KEYS - set(card)
         assert card["url"].startswith("https://pocket.limitlesstcg.com/cards/")

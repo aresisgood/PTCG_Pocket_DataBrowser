@@ -10,7 +10,10 @@ from pathlib import Path
 import pytest
 
 from scraper.tournaments import (
-    build_matches, parse_pairings, parse_standings, select_tournaments,
+    build_matches,
+    parse_pairings,
+    parse_standings,
+    select_tournaments,
 )
 
 FX = Path(__file__).parent / "fixtures" / "api"

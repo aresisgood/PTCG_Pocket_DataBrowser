@@ -3,8 +3,9 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from scraper import card_catalog
-from scraper.config import CARDS_INDEX_URL
 from scraper.card_catalog import (
     CardCollectionOptions,
     CollectionError,
@@ -13,9 +14,9 @@ from scraper.card_catalog import (
     InMemoryCardSource,
     collect_card_catalog,
 )
+from scraper.config import CARDS_INDEX_URL
 from scraper.fetch import FetchError
 from scraper.models import CARD_KEYS, CardSchema
-import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -86,7 +87,13 @@ def test_http_source_closes_only_an_internally_created_session(monkeypatch):
 
 def test_resume_uses_checkpoint_without_refetching_card(tmp_path):
     url = "https://pocket.limitlesstcg.com/cards/A1/1"
-    existing = {"url": url, "name": "Existing"}
+    existing = {
+        "url": url,
+        "set_id": "A1",
+        "number": "1",
+        "name": "Existing",
+        "card_type": "pokemon",
+    }
     (tmp_path / "cards.checkpoint.json").write_text(
         json.dumps([existing]), encoding="utf-8"
     )
@@ -296,7 +303,18 @@ def test_successful_run_clears_a_stale_staging_checkpoint(tmp_path):
     staging_path.write_text('[{"url": "stale", "name": "Stale"}]', encoding="utf-8")
     checkpoint_path = tmp_path / "cards.checkpoint.json"
     checkpoint_path.write_text(
-        json.dumps([{"url": url, "name": "Existing"}]), encoding="utf-8"
+        json.dumps(
+            [
+                {
+                    "url": url,
+                    "set_id": "A1",
+                    "number": "1",
+                    "name": "Existing",
+                    "card_type": "pokemon",
+                }
+            ]
+        ),
+        encoding="utf-8",
     )
     source = InMemoryCardSource(
         sets=[{"set_id": "A1", "name": "Genetic Apex"}],
@@ -617,3 +635,433 @@ def test_http_source_skips_the_delay_when_it_is_disabled(monkeypatch):
         source.get_card_page(url)
 
     assert slept == []
+
+
+def test_publish_writes_bronze_cards_parquet_with_set_release_date(tmp_path):
+    import pandas as pd
+
+    url = "https://pocket.limitlesstcg.com/cards/A1/1"
+    html = (FIXTURES / "pokemon_basic_A1_1.html").read_text(encoding="utf-8")
+    source = InMemoryCardSource(
+        sets=[
+            {
+                "set_id": "A1",
+                "name": "Genetic Apex",
+                "release_date": "30 Oct 24",
+                "card_count": 286,
+            }
+        ],
+        card_urls={"A1": [url]},
+        card_pages={url: html},
+    )
+
+    result = collect_card_catalog(
+        CardCollectionOptions(resume=False), source, tmp_path
+    )
+
+    parquet_path = tmp_path / "bronze" / "cards.parquet"
+    assert result.artifacts["bronze_cards"] == parquet_path
+    assert parquet_path.exists()
+    assert not (tmp_path / "bronze" / "cards.parquet.tmp").exists()
+
+    frame = pd.read_parquet(parquet_path)
+    assert len(frame) == 1
+    row = frame.iloc[0]
+    assert row["url"] == url
+    assert row["set_id"] == "A1"
+    assert row["number"] == "1"
+    assert row["name"] == "Bulbasaur"
+    assert row["card_type"] == "pokemon"
+    assert row["hp"] == 70
+    assert row["set_release_date"] == "2024-10-30"
+    assert row["set_card_count"] == 286
+
+
+def test_publish_aborts_without_modifying_artifacts_when_pandera_rejects_data(tmp_path):
+    url = "https://pocket.limitlesstcg.com/cards/A1/1"
+    published_catalog = tmp_path / "cards.json"
+    published_catalog.write_text(
+        json.dumps(
+            [
+                {
+                    "url": url,
+                    "set_id": "A1",
+                    "number": "1",
+                    "name": "Existing",
+                    "card_type": "pokemon",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "cards.checkpoint.json").write_text(
+        json.dumps(
+            [
+                {
+                    "url": url,
+                    "set_id": "A1",
+                    "number": "1",
+                    "name": "Corrupted",
+                    "card_type": "pokemon",
+                    "hp": -50,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    source = InMemoryCardSource(
+        sets=[{"set_id": "A1", "name": "Genetic Apex", "release_date": "30 Oct 24"}],
+        card_urls={"A1": [url]},
+        card_pages={},
+    )
+
+    with pytest.raises(CollectionError, match="Bronze Card Print"):
+        collect_card_catalog(CardCollectionOptions(), source, tmp_path)
+
+    assert not (tmp_path / "bronze" / "cards.parquet").exists()
+    assert json.loads(published_catalog.read_text(encoding="utf-8"))[0]["name"] == "Existing"
+
+
+def _card_dict(set_id: str, number: str, name: str = "Bulbasaur") -> dict:
+    return {
+        "url": f"https://pocket.limitlesstcg.com/cards/{set_id}/{number}",
+        "set_id": set_id,
+        "number": number,
+        "name": name,
+        "card_type": "pokemon",
+        "hp": 70,
+        "retreat_cost": 1,
+    }
+
+
+def test_publish_refuses_when_established_set_disappears_even_if_total_grows(tmp_path):
+    html = (FIXTURES / "pokemon_basic_A1_1.html").read_text(encoding="utf-8")
+    existing = [
+        _card_dict("A1", "1"),
+        _card_dict("P-A", "1"),
+    ]
+    catalog_path = tmp_path / "cards.json"
+    catalog_path.write_text(json.dumps(existing), encoding="utf-8")
+
+    # Total grows from 2 -> 3, but P-A vanished!
+    urls_a1 = ["https://pocket.limitlesstcg.com/cards/A1/1"]
+    urls_b1 = [
+        "https://pocket.limitlesstcg.com/cards/B1/1",
+        "https://pocket.limitlesstcg.com/cards/B1/2",
+    ]
+    source = InMemoryCardSource(
+        sets=[
+            {"set_id": "B1", "name": "Mega Rising", "release_date": "30 Oct 25"},
+            {"set_id": "A1", "name": "Genetic Apex", "release_date": "30 Oct 24"},
+        ],
+        card_urls={"B1": urls_b1, "A1": urls_a1},
+        card_pages={url: html for url in urls_a1 + urls_b1},
+    )
+
+    with pytest.raises(CollectionError, match="P-A"):
+        collect_card_catalog(CardCollectionOptions(resume=False), source, tmp_path)
+
+    assert json.loads(catalog_path.read_text(encoding="utf-8")) == existing
+    assert not (tmp_path / "bronze" / "cards.parquet").exists()
+
+
+def test_publish_refuses_when_established_set_shrinks_even_if_total_grows(tmp_path):
+    html = (FIXTURES / "pokemon_basic_A1_1.html").read_text(encoding="utf-8")
+    existing = [
+        _card_dict("A1a", "1"),
+        _card_dict("A1a", "2"),
+    ]
+    catalog_path = tmp_path / "cards.json"
+    catalog_path.write_text(json.dumps(existing), encoding="utf-8")
+
+    # Total grows from 2 -> 3, but A1a shrank from 2 -> 1!
+    urls_a1a = ["https://pocket.limitlesstcg.com/cards/A1a/1"]
+    urls_b1 = [
+        "https://pocket.limitlesstcg.com/cards/B1/1",
+        "https://pocket.limitlesstcg.com/cards/B1/2",
+    ]
+    source = InMemoryCardSource(
+        sets=[
+            {"set_id": "B1", "name": "Mega Rising", "release_date": "30 Oct 25"},
+            {"set_id": "A1a", "name": "Mythical Island", "release_date": "17 Dec 24"},
+        ],
+        card_urls={"B1": urls_b1, "A1a": urls_a1a},
+        card_pages={url: html for url in urls_a1a + urls_b1},
+    )
+
+    with pytest.raises(CollectionError, match="A1a"):
+        collect_card_catalog(CardCollectionOptions(resume=False), source, tmp_path)
+
+    assert json.loads(catalog_path.read_text(encoding="utf-8")) == existing
+    assert not (tmp_path / "bronze" / "cards.parquet").exists()
+
+
+def test_allow_shrink_overrides_per_set_completeness_guard(tmp_path):
+    html = (FIXTURES / "pokemon_basic_A1_1.html").read_text(encoding="utf-8")
+    existing = [
+        _card_dict("A1", "1"),
+        _card_dict("P-A", "1"),
+    ]
+    catalog_path = tmp_path / "cards.json"
+    catalog_path.write_text(json.dumps(existing), encoding="utf-8")
+
+    urls_b1 = [
+        "https://pocket.limitlesstcg.com/cards/B1/1",
+        "https://pocket.limitlesstcg.com/cards/B1/2",
+    ]
+    source = InMemoryCardSource(
+        sets=[{"set_id": "B1", "name": "Mega Rising", "release_date": "30 Oct 25"}],
+        card_urls={"B1": urls_b1},
+        card_pages={url: html for url in urls_b1},
+    )
+
+    result = collect_card_catalog(
+        CardCollectionOptions(resume=False, allow_shrink=True), source, tmp_path
+    )
+
+    assert result.collected_count == 2
+    assert {card.set_id for card in result.summary.cards} == {"B1"}
+
+
+def test_incremental_mode_fetches_only_new_sets_and_missing_cards_and_is_idempotent(
+    tmp_path,
+):
+    import pandas as pd
+
+    html = (FIXTURES / "pokemon_basic_A1_1.html").read_text(encoding="utf-8")
+    existing_a1a_1 = _card_dict("A1a", "1", name="Exeggcute Existing")
+    (tmp_path / "cards.json").write_text(
+        json.dumps([existing_a1a_1]), encoding="utf-8"
+    )
+
+    url_a1a_1 = existing_a1a_1["url"]
+    url_a1a_2 = "https://pocket.limitlesstcg.com/cards/A1a/2"
+    url_a1_1 = "https://pocket.limitlesstcg.com/cards/A1/1"
+    url_pa_1 = "https://pocket.limitlesstcg.com/cards/P-A/1"
+
+    # Intentionally omit url_a1a_1 from card_pages: refetching it would fail with KeyError.
+    source = InMemoryCardSource(
+        sets=[
+            {"set_id": "A1a", "name": "Mythical Island", "release_date": "17 Dec 24"},
+            {"set_id": "A1", "name": "Genetic Apex", "release_date": "30 Oct 24"},
+            {"set_id": "P-A", "name": "Promo-A", "release_date": ""},
+        ],
+        card_urls={
+            "A1a": [url_a1a_1, url_a1a_2],
+            "A1": [url_a1_1],
+            "P-A": [url_pa_1],
+        },
+        card_pages={
+            url_a1a_2: html,
+            url_a1_1: html,
+            url_pa_1: html,
+        },
+    )
+
+    first = collect_card_catalog(
+        CardCollectionOptions(incremental=True), source, tmp_path
+    )
+
+    assert first.collected_count == 3
+    assert first.skipped_count == 1
+    assert {card.set_id for card in first.summary.cards} == {"A1a", "A1", "P-A"}
+    by_url = {card.url: card for card in first.summary.cards}
+    assert by_url[url_a1a_1].name == "Exeggcute Existing"
+
+    first_json = (tmp_path / "cards.json").read_text(encoding="utf-8")
+    first_parquet = pd.read_parquet(tmp_path / "bronze" / "cards.parquet")
+
+    # Second run with zero card pages available must be a no-op and identical.
+    offline = InMemoryCardSource(
+        sets=source.sets,
+        card_urls=source.card_urls,
+        card_pages={},
+    )
+    second = collect_card_catalog(
+        CardCollectionOptions(incremental=True), offline, tmp_path
+    )
+
+    assert second.collected_count == 0
+    assert second.skipped_count == 4
+    assert (tmp_path / "cards.json").read_text(encoding="utf-8") == first_json
+    second_parquet = pd.read_parquet(tmp_path / "bronze" / "cards.parquet")
+    pd.testing.assert_frame_equal(first_parquet, second_parquet)
+
+
+def test_incremental_only_set_preserves_other_established_sets(tmp_path):
+    html = (FIXTURES / "pokemon_basic_A1_1.html").read_text(encoding="utf-8")
+    existing_b1 = _card_dict("B1", "1", name="Existing B1")
+    (tmp_path / "cards.json").write_text(json.dumps([existing_b1]), encoding="utf-8")
+
+    url_a1_1 = "https://pocket.limitlesstcg.com/cards/A1/1"
+    source = InMemoryCardSource(
+        sets=[
+            {"set_id": "B1", "name": "Mega Rising", "release_date": "30 Oct 25"},
+            {"set_id": "A1", "name": "Genetic Apex", "release_date": "30 Oct 24"},
+        ],
+        card_urls={"B1": [existing_b1["url"]], "A1": [url_a1_1]},
+        card_pages={url_a1_1: html},
+    )
+
+    result = collect_card_catalog(
+        CardCollectionOptions(incremental=True, only_set="A1"), source, tmp_path
+    )
+
+    assert result.collected_count == 1
+    assert {card.set_id for card in result.summary.cards} == {"B1", "A1"}
+
+
+def test_concurrent_collection_preserves_order_and_reports_failures(tmp_path):
+    html = (FIXTURES / "pokemon_basic_A1_1.html").read_text(encoding="utf-8")
+    urls = [f"https://pocket.limitlesstcg.com/cards/A1/{i}" for i in range(1, 7)]
+    bad_url = urls[2]
+    pages: dict[str, str | BaseException] = {url: html for url in urls}
+    pages[bad_url] = FetchError("temporary error")
+
+    source = InMemoryCardSource(
+        sets=[{"set_id": "A1", "name": "Genetic Apex", "release_date": "30 Oct 24"}],
+        card_urls={"A1": urls},
+        card_pages=pages,
+    )
+
+    result = collect_card_catalog(
+        CardCollectionOptions(resume=False, concurrency=3, save_every=2),
+        source,
+        tmp_path,
+    )
+
+    assert result.collected_count == 5
+    assert [f.item_id for f in result.failures] == [bad_url]
+    assert [card.url for card in result.summary.cards] == [u for u in urls if u != bad_url]
+
+
+def test_collection_options_rejects_non_positive_concurrency():
+    with pytest.raises(ValueError, match="concurrency"):
+        CardCollectionOptions(concurrency=0)
+
+
+def test_http_source_closes_sessions_created_across_worker_threads(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    created_sessions: list[TrackingSession] = []
+
+    def make_session():
+        sess = TrackingSession()
+        created_sessions.append(sess)
+        return sess
+
+    url = "https://pocket.limitlesstcg.com/cards/A1/1"
+    html = (FIXTURES / "pokemon_basic_A1_1.html").read_text(encoding="utf-8")
+    monkeypatch.setattr("scraper.card_catalog.requests.Session", make_session)
+    monkeypatch.setattr("scraper.fetch.fetch_html", RecordingFetch({url: html}))
+
+    with HttpCardSource(delay=0) as source, ThreadPoolExecutor(max_workers=2) as pool:
+        pages = list(pool.map(source.get_card_page, [url, url, url, url]))
+
+    assert pages == [html] * 4
+    assert len(created_sessions) >= 2
+    assert all(sess.closed for sess in created_sessions)
+
+
+def test_refused_per_set_publish_preserves_existing_bronze_parquet(tmp_path):
+    import pandas as pd
+
+    html = (FIXTURES / "pokemon_basic_A1_1.html").read_text(encoding="utf-8")
+    urls_initial = [
+        "https://pocket.limitlesstcg.com/cards/A1/1",
+        "https://pocket.limitlesstcg.com/cards/P-A/1",
+    ]
+    initial_source = InMemoryCardSource(
+        sets=[
+            {"set_id": "A1", "name": "Genetic Apex", "release_date": "30 Oct 24"},
+            {"set_id": "P-A", "name": "Promo-A", "release_date": ""},
+        ],
+        card_urls={"A1": [urls_initial[0]], "P-A": [urls_initial[1]]},
+        card_pages={url: html for url in urls_initial},
+    )
+    collect_card_catalog(CardCollectionOptions(resume=False), initial_source, tmp_path)
+    original_parquet = pd.read_parquet(tmp_path / "bronze" / "cards.parquet")
+
+    # Now attempt a fresh run where P-A vanished while B1 grew total to 3.
+    urls_b1 = [
+        "https://pocket.limitlesstcg.com/cards/B1/1",
+        "https://pocket.limitlesstcg.com/cards/B1/2",
+    ]
+    shrinking_source = InMemoryCardSource(
+        sets=[
+            {"set_id": "B1", "name": "Mega Rising", "release_date": "30 Oct 25"},
+            {"set_id": "A1", "name": "Genetic Apex", "release_date": "30 Oct 24"},
+        ],
+        card_urls={"B1": urls_b1, "A1": [urls_initial[0]]},
+        card_pages={url: html for url in urls_b1 + [urls_initial[0]]},
+    )
+
+    with pytest.raises(CollectionError, match="P-A"):
+        collect_card_catalog(
+            CardCollectionOptions(resume=False), shrinking_source, tmp_path
+        )
+
+    preserved_parquet = pd.read_parquet(tmp_path / "bronze" / "cards.parquet")
+    pd.testing.assert_frame_equal(preserved_parquet, original_parquet)
+
+
+def test_incremental_resume_after_interrupt_skips_catalog_and_checkpoint_cards(tmp_path):
+    html = (FIXTURES / "pokemon_basic_A1_1.html").read_text(encoding="utf-8")
+    existing = _card_dict("A1", "1", name="Existing A1")
+    (tmp_path / "cards.json").write_text(json.dumps([existing]), encoding="utf-8")
+
+    url_a1_2 = "https://pocket.limitlesstcg.com/cards/A1/2"
+    url_a1_3 = "https://pocket.limitlesstcg.com/cards/A1/3"
+    interrupting_source = InMemoryCardSource(
+        sets=[{"set_id": "A1", "name": "Genetic Apex", "release_date": "30 Oct 24"}],
+        card_urls={"A1": [existing["url"], url_a1_2, url_a1_3]},
+        card_pages={url_a1_2: html, url_a1_3: KeyboardInterrupt()},
+    )
+
+    with pytest.raises(CollectionInterrupted) as excinfo:
+        collect_card_catalog(
+            CardCollectionOptions(incremental=True), interrupting_source, tmp_path
+        )
+
+    assert excinfo.value.collected_count == 1
+    assert excinfo.value.resumable is True
+    assert len(json.loads((tmp_path / "cards.json").read_text(encoding="utf-8"))) == 1
+
+    # Resume incremental run: only url_a1_3 should be fetched.
+    resume_source = InMemoryCardSource(
+        sets=[{"set_id": "A1", "name": "Genetic Apex", "release_date": "30 Oct 24"}],
+        card_urls={"A1": [existing["url"], url_a1_2, url_a1_3]},
+        card_pages={url_a1_3: html},
+    )
+    result = collect_card_catalog(
+        CardCollectionOptions(incremental=True), resume_source, tmp_path
+    )
+
+    assert result.collected_count == 1
+    assert result.skipped_count == 2
+    assert len(result.summary.cards) == 3
+
+
+def test_concurrent_interrupt_flushes_completed_progress_without_touching_catalog(
+    tmp_path,
+):
+    html = (FIXTURES / "pokemon_basic_A1_1.html").read_text(encoding="utf-8")
+    url_1 = "https://pocket.limitlesstcg.com/cards/A1/1"
+    url_2 = "https://pocket.limitlesstcg.com/cards/A1/2"
+    source = InMemoryCardSource(
+        sets=[{"set_id": "A1", "name": "Genetic Apex", "release_date": "30 Oct 24"}],
+        card_urls={"A1": [url_1, url_2]},
+        card_pages={url_1: html, url_2: KeyboardInterrupt()},
+    )
+
+    with pytest.raises(CollectionInterrupted) as excinfo:
+        collect_card_catalog(
+            CardCollectionOptions(resume=False, concurrency=2), source, tmp_path
+        )
+
+    assert excinfo.value.collected_count == 1
+    assert not (tmp_path / "cards.json").exists()
+    staged = json.loads(
+        (tmp_path / "cards.fresh.checkpoint.json").read_text(encoding="utf-8")
+    )
+    assert [card["url"] for card in staged] == [url_1]

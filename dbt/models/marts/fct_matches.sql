@@ -1,0 +1,28 @@
+select
+    match_perspective_id,
+    match_id,
+    perspective,
+    tournament_id,
+    tournament_date,
+    tournament_week,
+    format_era_id,
+    tournament_tier,
+    is_eligible,
+    round_number,
+    phase,
+    entry_id,
+    opponent_entry_id,
+    player_id,
+    opponent_player_id,
+    archetype_id,
+    archetype_name,
+    opponent_archetype_id,
+    opponent_archetype_name,
+    result_status,
+    outcome,
+    is_win,
+    is_loss,
+    is_draw,
+    is_mirror
+from {{ ref('int_match_perspectives') }}
+order by tournament_date desc, tournament_id asc, match_id asc, perspective asc

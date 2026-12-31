@@ -9,6 +9,7 @@ from collections.abc import Iterator, MutableMapping
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+
 # 完整欄位集合。順序對齊既有的 ptcgpocket_cards.json 以維持連續性,
 # 並在最後附加 image_url。
 @dataclass(slots=True)

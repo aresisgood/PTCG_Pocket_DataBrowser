@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 import requests
 
@@ -19,10 +21,13 @@ Logger = Callable[[str], None]
 API_BASE = "https://play.limitlesstcg.com/api"
 GAME = "POCKET"
 API_DELAY = 1.2
+DEFAULT_PAGE_SIZE = 100
+DEFAULT_BACKFILL_DAYS = 90
+DEFAULT_MAX_PAGES = 100
 
 
 class TournamentSource(Protocol):
-    def list_tournaments(self, limit: int) -> list[dict[str, Any]]: ...
+    def list_tournaments(self, limit: int, page: int = 1) -> list[dict[str, Any]]: ...
 
     def get_standings(self, tournament_id: str) -> list[dict[str, Any]]: ...
 
@@ -50,8 +55,11 @@ class InMemoryTournamentSource:
     standings: dict[str, list[dict[str, Any]]]
     pairings: dict[str, list[dict[str, Any]]]
 
-    def list_tournaments(self, limit: int) -> list[dict[str, Any]]:
-        return self.tournaments[:limit]
+    def list_tournaments(self, limit: int, page: int = 1) -> list[dict[str, Any]]:
+        if page < 1 or limit <= 0:
+            return []
+        start = (page - 1) * limit
+        return self.tournaments[start : start + limit]
 
     def get_standings(self, tournament_id: str) -> list[dict[str, Any]]:
         return self.standings[tournament_id]
@@ -73,10 +81,12 @@ class HttpTournamentSource:
         self._session = session or requests.Session()
         self._delay = delay
 
-    def list_tournaments(self, limit: int) -> list[dict[str, Any]]:
+    def list_tournaments(self, limit: int, page: int = 1) -> list[dict[str, Any]]:
+        if page > 1 and self._delay:
+            time.sleep(self._delay)
         return fetch_json(
             f"{API_BASE}/tournaments",
-            params={"game": GAME, "limit": limit},
+            params={"game": GAME, "limit": limit, "page": page},
             session=self._session,
         )
 
@@ -104,6 +114,103 @@ class HttpTournamentSource:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+
+def resolve_backfill_after(
+    *,
+    after: str | None = None,
+    before: str | None = None,
+    lookback_days: int | None = None,
+    reference_date: date | None = None,
+) -> str | None:
+    """Resolve the inclusive ISO YYYY-MM-DD lower bound for tournament backfill."""
+    if after is not None:
+        resolved: str | None = after
+    elif lookback_days is None:
+        resolved = None
+    else:
+        if lookback_days < 0:
+            raise ValueError(f"lookback_days must be >= 0, got {lookback_days}")
+        if reference_date is not None:
+            anchor = reference_date
+        elif before is not None:
+            anchor = date.fromisoformat(before)
+        else:
+            anchor = date.today()
+        resolved = (anchor - timedelta(days=lookback_days)).isoformat()
+
+    if resolved is not None and before is not None and resolved > before:
+        raise ValueError(f"after date ({resolved}) must be <= before date ({before})")
+    return resolved
+
+
+def paginate_tournaments(
+    source: TournamentSource,
+    *,
+    after: str | None = None,
+    before: str | None = None,
+    min_players: int = 0,
+    max_tournaments: int | None = None,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    max_pages: int = DEFAULT_MAX_PAGES,
+) -> list[dict[str, Any]]:
+    """Fetch paginated tournament listings (newest-first) within an optional date range.
+
+    Limitless ``GET /api/tournaments`` is 1-indexed via ``page`` and ordered by
+    ``date`` descending. Pagination stops once the upstream page is exhausted,
+    ``max_tournaments`` is reached, a page repeats already-seen IDs, or the
+    page crosses strictly before ``after``.
+    """
+    if page_size < 1:
+        raise ValueError(f"page_size must be >= 1, got {page_size}")
+    if max_pages < 1:
+        raise ValueError(f"max_pages must be >= 1, got {max_pages}")
+    if max_tournaments is not None and max_tournaments <= 0:
+        return []
+
+    selected: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    for page in range(1, max_pages + 1):
+        batch = source.list_tournaments(page_size, page=page)
+        if not batch:
+            break
+
+        new_in_batch = 0
+        for tournament in batch:
+            tid = tournament.get("id")
+            if isinstance(tid, str) and tid:
+                if tid in seen_ids:
+                    continue
+                seen_ids.add(tid)
+            new_in_batch += 1
+
+            raw_date = tournament.get("date")
+            date_prefix = raw_date[:10] if isinstance(raw_date, str) else ""
+            if after and date_prefix and date_prefix < after:
+                continue
+            if before and date_prefix and date_prefix > before:
+                continue
+            players = tournament.get("players")
+            if isinstance(players, int) and not isinstance(players, bool) and players < min_players:
+                continue
+            if players is None and min_players > 0:
+                continue
+
+            selected.append(tournament)
+            if max_tournaments is not None and len(selected) >= max_tournaments:
+                return selected
+
+        if new_in_batch == 0 or len(batch) < page_size:
+            break
+
+        if after:
+            last_date = batch[-1].get("date")
+            last_prefix = last_date[:10] if isinstance(last_date, str) else ""
+            if last_prefix and last_prefix < after:
+                break
+
+    return selected
 
 
 def _build_matches(

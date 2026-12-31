@@ -46,6 +46,10 @@ include = ["scraper*", "analysis*", "app*", "orchestration*"]
 [tool.dagster]
 module_name = "orchestration.definitions"
 
+[tool.uv]
+# Prevent Python 3.11 backtracking onto ancient numba sdist (<3.10) when shap<0.54 pulls numba.
+constraint-dependencies = ["numba>=0.60"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
